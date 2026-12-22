@@ -458,8 +458,29 @@
     "Asia/Jakarta": "WIB", "Asia/Pontianak": "WIB",
     "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT"
   };
+  // Offset zona browser pada tanggal itu, dalam menit dari UTC.
+  function tzOffsetMinutes(date) {
+    try {
+      var parts = {};
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: browserTZ || undefined, hourCycle: "h23",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit"
+      }).formatToParts(date).forEach(function (part) { parts[part.type] = part.value; });
+      var asUTC = Date.UTC(+parts.year, +parts.month - 1, +parts.day,
+        +parts.hour, +parts.minute, +parts.second);
+      return Math.round((asUTC - date.getTime()) / 60000);
+    } catch (e) { return null; }
+  }
   function tzLabel(date) {
     if (tzLabels[browserTZ]) return tzLabels[browserTZ];
+    // Panel untuk user Indonesia: zona ber-offset sama dengan
+    // WIB/WITA/WIT (mis. Asia/Bangkok UTC+7) memakai label itu,
+    // bukan GMT+7 dari Intl.
+    var offset = tzOffsetMinutes(date);
+    if (offset === 420) return "WIB";
+    if (offset === 480) return "WITA";
+    if (offset === 540) return "WIT";
     try {
       var parts = new Intl.DateTimeFormat("id-ID", {
         timeZone: browserTZ || undefined, timeZoneName: "short"
@@ -502,12 +523,20 @@
     el.textContent = p.day + " " + p.month + " " + p.year + " " +
       p.hour + ":" + p.minute + " " + tzLabel(date);
   });
+  // Jam log ringkas tanpa tahun: "23 Des 00:15 WIB".
+  document.querySelectorAll("[data-log-at]").forEach(function (el) {
+    var date = new Date(el.getAttribute("data-log-at"));
+    if (isNaN(date)) return;
+    var p = idParts(date, false, false);
+    el.textContent = p.day + " " + p.month + " " + p.hour + ":" + p.minute +
+      " " + tzLabel(date);
+  });
   // Input jadwal mengikuti zona browser: zona Indonesia memilih
   // WIB/WITA/WIT, zona lain ditambah sebagai pilihan IANA.
   document.querySelectorAll("select[data-browser-tz]").forEach(function (select) {
     if (!browserTZ) return;
-    var label = tzLabels[browserTZ];
-    if (label) {
+    var label = tzLabels[browserTZ] || tzLabel(new Date());
+    if (label === "WIB" || label === "WITA" || label === "WIT") {
       select.value = label;
     } else {
       var opt = document.createElement("option");

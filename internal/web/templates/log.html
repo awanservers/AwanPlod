@@ -18,12 +18,20 @@
   <p class="result-count">{{.ActivityPg.Total}} aktivitas terakhir</p>
   <ul class="rows log-rows">
     {{range .Activity}}
-    <li class="row">
-      <div class="row-main">
-        <div>{{.Message}}</div>
-        {{if eq $.User.Role "admin"}}{{if .Username}}<div class="row-meta">akun {{.Username}}{{if and .ActorLabel (ne .ActorLabel .Username)}} · oleh {{.ActorLabel}}{{end}}</div>{{end}}{{end}}
-      </div>
-      <div class="log-when">{{.When}}</div>
+    <li class="row log-row">
+      <details class="log-details">
+        <summary class="log-summary">
+          <span class="log-line"><strong>{{.User}}</strong> {{.Activity}}{{if .Object}} <span class="log-object">{{.Object}}</span>{{end}}</span>
+          <span class="log-when" data-log-at="{{.WhenISO}}">{{.WhenShort}}</span>
+          <span class="btn btn-sm log-detail-btn">Detail</span>
+        </summary>
+        <div class="log-detail">
+          <div>Waktu: <span data-publish-at="{{.WhenISO}}">{{.WhenFull}}</span></div>
+          {{if .Username}}<div>Akun: {{.Username}}{{if and .ActorLabel (ne .ActorLabel .Username)}} · oleh {{.ActorLabel}}{{end}}</div>{{end}}
+          <div>{{.Message}}</div>
+          {{if .TaskID}}<div><a href="/tugas/{{.TaskID}}">Buka tugas</a></div>{{end}}
+        </div>
+      </details>
     </li>
     {{end}}
   </ul>

@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/awanservers/AwanPlod/internal/store"
 )
@@ -28,12 +30,87 @@ func (s *Server) logActivity(ctx context.Context, subjectID int64, actor *store.
 	}
 }
 
-// activityView adalah satu baris log untuk template.
+// activityView adalah satu baris log ringkas untuk template:
+// [user] [aktivitas] [objek singkat] + jam, detail lengkap di
+// balik tombol Detail.
 type activityView struct {
-	When       string
+	User       string
+	Activity   string
+	Object     string
+	WhenShort  string
+	WhenISO    string
+	WhenFull   string
 	Username   string
 	ActorLabel string
 	Message    string
+	TaskID     int64
+}
+
+// labelAktivitas memetakan kode aksi ke frasa singkat baris log.
+var labelAktivitas = map[string]string{
+	"setup":                 "buat akun admin",
+	"login":                 "masuk panel",
+	"login_gagal":           "gagal masuk",
+	"tugas_dibuat":          "buat tugas",
+	"tugas_dibatalkan":      "batalkan tugas",
+	"tugas_diulangi":        "ulangi tugas",
+	"jadwal_diubah":         "ubah jadwal",
+	"akun_dibuat":           "buat akun",
+	"sandi_direset":         "reset kata sandi",
+	"akun_diaktifkan":       "aktifkan akun",
+	"akun_dinonaktifkan":    "nonaktifkan akun",
+	"akun_dihapus":          "hapus akun",
+	"sandi_diganti":         "ganti kata sandi",
+	"kredensial_tersimpan":  "simpan kredensial Google",
+	"channel_ditautkan":     "tautkan channel",
+	"channel_diputuskan":    "putuskan channel",
+	"tugas_selesai":         "upload selesai",
+	"tugas_gagal":           "upload gagal",
+	"tugas_perlu_perhatian": "upload perlu perhatian",
+	"playlist_gagal":        "playlist gagal",
+	"playlist_selesai":      "masuk playlist",
+}
+
+// objekSingkat mengambil objek dari pesan: teks dalam tanda kutip
+// pertama (judul tugas/channel), selain itu akun pemilik history.
+func objekSingkat(entry store.ActivityEntry) string {
+	if i := strings.Index(entry.Message, `"`); i >= 0 {
+		if j := strings.Index(entry.Message[i+1:], `"`); j > 0 {
+			return entry.Message[i+1 : i+1+j]
+		}
+	}
+	return entry.Username
+}
+
+func viewActivity(entry store.ActivityEntry) activityView {
+	user := entry.ActorLabel
+	if user == "" {
+		user = entry.Username
+	}
+	if user == "" {
+		user = "Sistem"
+	}
+	activity, ok := labelAktivitas[entry.Action]
+	if !ok {
+		activity = strings.ReplaceAll(entry.Action, "_", " ")
+	}
+	object := objekSingkat(entry)
+	if object == user {
+		object = "" // jangan dobel: "50rain masuk panel 50rain"
+	}
+	wib := entry.CreatedAt.In(time.FixedZone("WIB", 7*60*60))
+	return activityView{
+		User:       user,
+		Activity:   activity,
+		Object:     object,
+		WhenShort:  wib.Format("2 ") + namaBulanID[int(wib.Month())] + wib.Format(" 15:04") + " WIB",
+		WhenISO:    entry.CreatedAt.UTC().Format(time.RFC3339),
+		WhenFull:   formatWaktu(entry.CreatedAt),
+		Username:   entry.Username,
+		ActorLabel: entry.ActorLabel,
+		Message:    entry.Message,
+		TaskID:     entry.TaskID,
+	}
 }
 
 // handleActivityLog menampilkan log aktivitas: pengguna hanya log
@@ -70,12 +147,7 @@ func (s *Server) handleActivityLog(w http.ResponseWriter, r *http.Request, user 
 	pageEntries, page, pages := paginate(entries, requestedPage(r, "halaman"))
 	data.ActivityPg = pageNav(r, "/log", "halaman", page, pages, len(entries), "")
 	for _, entry := range pageEntries {
-		data.Activity = append(data.Activity, activityView{
-			When:       formatWaktu(entry.CreatedAt),
-			Username:   entry.Username,
-			ActorLabel: entry.ActorLabel,
-			Message:    entry.Message,
-		})
+		data.Activity = append(data.Activity, viewActivity(entry))
 	}
 	s.render(w, r, http.StatusOK, "log.html", data)
 }

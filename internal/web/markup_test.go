@@ -122,7 +122,10 @@ func TestMarkupJamPanelZonaBrowser(t *testing.T) {
 	_, js := admin.do(http.MethodGet, "/static/app.js", nil)
 	for _, want := range []string{"resolvedOptions().timeZone", "Asia/Jakarta",
 		"Asia/Makassar", "Asia/Jayapura", "data-publish-at", "data-browser-tz",
-		"data-schedule-edit", "setInterval(tick, 1000)"} {
+		"data-schedule-edit", "setInterval(tick, 1000)",
+		// Zona ber-offset +7 (mis. Asia/Bangkok) berlabel WIB, bukan GMT+7.
+		"tzOffsetMinutes", "offset === 420", "offset === 480", "offset === 540",
+		"data-log-at"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js tidak memuat %q", want)
 		}

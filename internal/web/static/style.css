@@ -273,10 +273,29 @@ p { margin: 0 0 0.8rem; }
 .detail-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pre-wrap { white-space: pre-wrap; }
 
-/* Log: waktu tabular mudah dipindai, entri rapat. */
-.log-rows .row { padding: 0.65rem 0; }
+/* Log: satu baris ringkas per entri, detail di balik tombol Detail. */
+.log-rows .row { padding: 0.45rem 0; }
 .log-rows .row:first-child { padding-top: 0.2rem; }
-.log-when { color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 0.1rem; }
+.log-details { flex: 1 1 auto; min-width: 0; }
+.log-summary {
+  display: flex; align-items: center; gap: 0.8rem;
+  cursor: pointer; list-style: none;
+}
+.log-summary::-webkit-details-marker { display: none; }
+.log-line {
+  flex: 1 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.log-object { color: var(--muted); }
+.log-when { color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-detail-btn { flex: 0 0 auto; }
+.log-details[open ] .log-detail-btn { border-color: var(--accent); color: var(--accent); }
+.log-detail {
+  margin-top: 0.5rem; padding: 0.6rem 0.8rem;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; color: var(--muted); font-size: 0.92rem;
+  display: grid; gap: 0.25rem; overflow-wrap: anywhere;
+}
 .result-count { color: var(--muted); font-size: 0.9rem; margin: 0; }
 
 /* ---------- Form ---------- */
@@ -615,7 +634,9 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
   .filter-bar label { flex: 1 1 140px; }
   .inline-action label { flex: 1 1 100%; }
   .auth-wrap { padding-top: 1.6rem; }
-  .log-when { white-space: normal; }
+  .log-summary { gap: 0.35rem 0.5rem; flex-wrap: wrap; }
+  .log-line { flex: 1 1 100%; }
+  .log-when { font-size: 0.8rem; margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
