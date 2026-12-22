@@ -1,20 +1,26 @@
 {{template "head" .}}
+<div class="auth-wrap">
 <section class="auth-card">
   <h1>Buat Admin Pertama</h1>
-  <p class="muted">Belum ada akun di AwanPlod ini. Buat akun admin pertama untuk mulai. Halaman ini tertutup sesudah admin dibuat.</p>
+  <p class="subtitle">Halaman ini tertutup sesudah admin dibuat.</p>
   {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
   <form method="post" action="/setup">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label>Nama pengguna
+    <label class="field">Nama pengguna
       <input type="text" name="username" value="{{.Username}}" autocomplete="username" required autofocus>
     </label>
-    <label>Kata sandi (minimal 10 karakter)
-      <input type="password" name="password" autocomplete="new-password" required>
+    <label class="field">Kata sandi
+      <span class="password-wrap">
+        <input type="password" name="password" autocomplete="new-password" required>
+        <button type="button" class="password-toggle" data-password-toggle aria-pressed="false">Lihat</button>
+      </span>
+      <span class="field-note">Minimal 10 karakter.</span>
     </label>
-    <label>Ulangi kata sandi
+    <label class="field">Ulangi kata sandi
       <input type="password" name="password_confirm" autocomplete="new-password" required>
     </label>
     <button type="submit" class="btn btn-primary btn-block">Buat Admin</button>
   </form>
 </section>
+</div>
 {{template "foot" .}}

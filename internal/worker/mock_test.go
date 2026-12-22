@@ -1,16 +1,13 @@
 package worker_test
 
 // Mock Google Drive link berbagi + YouTube + token OAuth (httptest).
-// Tidak ada kredensial Google asli: Drive API hanya menerima header
-// X-Goog-Api-Key "api-key-mock", endpoint usercontent melayani file
-// yang sama tanpa API key; sesi resumable, Range, kuota,
+// Tidak ada kredensial Google asli: endpoint usercontent link
+// berbagi melayani file; sesi resumable, Range, kuota,
 // invalid_grant, dan putus di tengah disimulasikan di sini.
 
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,7 +43,6 @@ type mockGoogle struct {
 
 	video     []byte
 	videoMime string
-	videoMD5  string // kosong = hitung dari video
 	thumb     []byte
 	thumbMime string
 	thumbSize int64 // 0 = len(thumb)
@@ -73,7 +69,6 @@ type mockGoogle struct {
 	metaCount   int
 	driveRanges []string
 	// Jalur link berbagi yang terpakai.
-	apiKeySeen       string
 	usercontentHits  int
 	usercontentQuery string
 	insertCount      int
@@ -105,14 +100,6 @@ func newMockGoogle(video []byte) *mockGoogle {
 	}
 }
 
-func (m *mockGoogle) md5Hex() string {
-	if m.videoMD5 != "" {
-		return m.videoMD5
-	}
-	sum := md5.Sum(m.video)
-	return hex.EncodeToString(sum[:])
-}
-
 func writeGoogleError(w http.ResponseWriter, status int, reason string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -126,8 +113,6 @@ func (m *mockGoogle) handler() http.HandlerFunc {
 		switch {
 		case r.URL.Path == "/token":
 			m.handleToken(w, r)
-		case strings.HasPrefix(r.URL.Path, "/drive/v3/files/"):
-			m.handleDrive(w, r)
 		case r.URL.Path == "/usercontent/download":
 			m.handleUserContent(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/upload/youtube/v3/videos":
@@ -167,46 +152,6 @@ func (m *mockGoogle) handleToken(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"access_token":"access-%s","expires_in":3600,"scope":%q}`, refresh, scope)
 }
 
-func (m *mockGoogle) handleDrive(w http.ResponseWriter, r *http.Request) {
-	m.apiKeySeen = r.Header.Get("X-Goog-Api-Key")
-	if m.apiKeySeen != "api-key-mock" {
-		// API key salah/belum ada: worker harus jatuh ke fallback.
-		writeGoogleError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	fileID := strings.TrimPrefix(r.URL.Path, "/drive/v3/files/")
-	if r.URL.Query().Get("alt") != "media" {
-		m.metaCount++
-		if status := m.metaStatus[fileID]; status != 0 {
-			writeGoogleError(w, status, "notFound")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		switch fileID {
-		case videoFileID:
-			fmt.Fprintf(w, `{"id":%q,"name":"video.mp4","mimeType":%q,"size":%q,"md5Checksum":%q,"capabilities":{"canDownload":true}}`,
-				fileID, m.videoMime, strconv.Itoa(len(m.video)), m.md5Hex())
-		case thumbFileID:
-			size := m.thumbSize
-			if size == 0 {
-				size = int64(len(m.thumb))
-			}
-			fmt.Fprintf(w, `{"id":%q,"name":"thumb.png","mimeType":%q,"size":%q,"capabilities":{"canDownload":true}}`,
-				fileID, m.thumbMime, strconv.FormatInt(size, 10))
-		default:
-			writeGoogleError(w, http.StatusNotFound, "notFound")
-		}
-		return
-	}
-	// Unduh isi.
-	if fileID == thumbFileID {
-		w.Header().Set("Content-Type", m.thumbMime)
-		w.Write(m.thumb)
-		return
-	}
-	m.serveVideoRange(w, r, fileID)
-}
-
 // handleUserContent melayani endpoint unduhan publik link berbagi:
 // metadata probe (Range kecil) dan chunk memakai Range yang sama,
 // thumbnail utuh. metaStatus mensimulasikan link privat (halaman
@@ -233,6 +178,7 @@ func (m *mockGoogle) handleUserContent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Probe metadata: Range 0-1023 dijawab header ukuran/MIME.
 	if r.Header.Get("Range") == "bytes=0-1023" {
+		m.metaCount++
 		end := int64(1023)
 		if end >= int64(len(m.video)) {
 			end = int64(len(m.video)) - 1
@@ -414,12 +360,6 @@ func newWorkerEnv(t *testing.T, video []byte) *workerEnv {
 		t.Fatal(err)
 	}
 	env.channelID = channel.ID
-	// API key Drive terpasang: jalur utama Drive API terpakai.
-	// Tes fallback menghapusnya lewat env.clearAPIKey().
-	apiKeyEnc, _ := box.Encrypt(secretbox.ContextDriveAPIKey, "api-key-mock")
-	if err := st.SaveDriveAPIKeyEnc(ctx, apiKeyEnc); err != nil {
-		t.Fatal(err)
-	}
 	env.worker = env.newWorker(worker.Options{})
 	return env
 }
@@ -428,18 +368,8 @@ func (env *workerEnv) googleClient() *googleapi.Client {
 	return &googleapi.Client{
 		TokenURL:            env.srv.URL + "/token",
 		YouTubeBaseURL:      env.srv.URL + "/youtube/v3",
-		DriveBaseURL:        env.srv.URL + "/drive/v3",
 		UploadBaseURL:       env.srv.URL + "/upload/youtube/v3",
 		DriveUserContentURL: env.srv.URL + "/usercontent/download",
-	}
-}
-
-// clearAPIKey menghapus API key Drive: unduhan harus memakai
-// fallback usercontent.
-func (env *workerEnv) clearAPIKey() {
-	env.t.Helper()
-	if err := env.st.DeleteDriveAPIKey(context.Background()); err != nil {
-		env.t.Fatal(err)
 	}
 }
 

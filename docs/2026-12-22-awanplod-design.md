@@ -8,7 +8,7 @@ langsung ke YouTube sering putus dan menautkan channel ke akun Muse itu ribet.
 ## Keputusan terkunci (user, 2026-12-22)
 - Nama: **AwanPlod**. Stack: **Go satu binary + SQLite**, server-rendered, Docker.
 - **RBAC 1 akun = 1 channel** (keputusan user 2026-12-22): Admin
-  (semua akun/channel, kelola user, kredensial/API key, semua
+  (semua akun/channel, kelola user, kredensial, semua
   tugas+log + filter per akun/channel) dan Pengguna (hanya channel,
   tugas, log akunnya; form tugas terkunci ke channel miliknya).
   `channels.owner_user_id` unik parsial di DB + handler. Penautan
@@ -47,11 +47,10 @@ langsung ke YouTube sering putus dan menautkan channel ke akun Muse itu ribet.
 
 ## Transfer file: streaming, tanpa simpan file utuh di VPS
 File 1 GB+ **tidak disimpan utuh** di disk VPS. Worker memompa per potongan:
-ambil rentang byte dari link berbagi Drive — jalur utama Drive API
-`files.get?alt=media` + header `Range` dengan API key proyek (header
-`X-Goog-Api-Key`, resource key di `X-Goog-Drive-Resource-Keys`), fallback
-endpoint publik `drive.usercontent.google.com/download?...&confirm=t`
-bila API key belum diisi/ditolak 401/403 → kirim potongan yang sama ke
+ambil rentang byte dari link berbagi Drive lewat endpoint publik
+`drive.usercontent.google.com/download?...&confirm=t` + header
+`Range` (resourcekey diteruskan bila ada; API key Drive dihapus
+total atas keputusan user 2026-12-22) → kirim potongan yang sama ke
 sesi resumable YouTube
 (`videos.insert`, chunk kelipatan 256 KB, pakai 8 MiB) → lanjut potongan berikut.
 Buffer hanya 1–2 potongan di memori (±8–16 MB). Thumbnail (<2 MB) boleh di memori.
@@ -60,12 +59,11 @@ Bandwidth tetap lewat VPS dua arah (Drive→VPS→YouTube); disk nyaris nol.
   Drive dari offset itu. Sesi upload URI + offset disimpan di SQLite, jadi
   restart VPS/container melanjutkan, bukan mengulang dari nol.
 - Sesi YouTube kedaluwarsa (404): mulai sesi baru, streaming ulang dari Drive.
-- Ukuran + MIME + md5 diambil dari metadata Drive API sebelum mulai
-  (fallback: ukuran/MIME dari header respons Range kecil, tanpa md5);
-  panjang tiap potongan diverifikasi ketat (206 Content-Range persis,
-  atau 200 hanya offset 0 dengan panjang persis); halaman HTML
-  peringatan/kuota/login selalu ditolak bersih, tidak pernah ke
-  YouTube; hash berjalan dihitung selama streaming bila md5 ada.
+- Ukuran + MIME diambil dari header respons probe Range kecil
+  sebelum mulai; panjang tiap potongan diverifikasi ketat (206
+  Content-Range persis, atau 200 hanya offset 0 dengan panjang
+  persis); halaman HTML peringatan/kuota/login selalu ditolak
+  bersih, tidak pernah ke YouTube.
 - Akses link dicek ringan saat tugas dibuat (metadata/Range kecil,
   timeout wajar): link privat ditolak dengan pesan jelas.
 - Satu worker (satu tugas jalan) di v0.1 agar bandwidth/disk terkendali;
@@ -85,14 +83,14 @@ Bandwidth tetap lewat VPS dua arah (Drive→VPS→YouTube); disk nyaris nol.
   produksi, RBAC di atas). Pengguna hanya channel/tugas/log
   miliknya; tidak bisa membuka Pengaturan, menu Pengguna, atau
   kredensial, dan tidak bisa memutuskan ikatan channel sendiri.
-- Kredensial OAuth Google (Client ID/Secret) dan API key Drive diisi
-  admin lewat panel, terenkripsi AES-256-GCM, tidak pernah tampil
-  balik; redirect URI otomatis dari origin. Satu project Google Cloud
-  untuk semua channel + API key Drive (API key dibatasi hanya Drive
-  API). API key dikirim sebagai header, tidak pernah query param.
+- Kredensial OAuth Google (Client ID/Secret) diisi admin lewat
+  panel (tempel manual atau upload file JSON client_secret),
+  terenkripsi AES-256-GCM, tidak pernah tampil balik; redirect URI
+  otomatis dari origin. Satu project Google Cloud untuk semua
+  channel.
 - Scope hanya YouTube: `youtube.upload` + `youtube.force-ssl`
   (thumbnail) + `youtube.readonly` (identitas channel).
-- Refresh token channel + API key terenkripsi AES-256-GCM di SQLite.
+- Refresh token channel terenkripsi AES-256-GCM di SQLite.
   Migrasi v6 menghapus tabel/kolom token Drive lama tuntas; data
   user/channel/tugas lama utuh, resource key link disimpan per tugas.
 - Password argon2id, sesi bisa dicabut, CSRF di semua form, rate limit login.
@@ -112,7 +110,7 @@ Bandwidth tetap lewat VPS dua arah (Drive→VPS→YouTube); disk nyaris nol.
   tombol batal/ulangi/edit jadwal sebelum upload), Channel (tautkan
   dua jalur/cek/putus khusus admin, status + pemilik), Log aktivitas
   per akun, Pengguna khusus admin, Pengaturan khusus admin
-  (kredensial OAuth, API key Drive, sandi sendiri), halaman publik
+  (kredensial OAuth, sandi sendiri, panduan Google Cloud), halaman publik
   about/privacy/terms. Tidak ada halaman Drive.
 - UI dark slate (#0F172A/#1E293B/#243143/#334155) aksen teal, tanpa neon/glow,
   tanpa garis aksen kiri, daftar lebar bukan kartu sempit. Screenshot QA

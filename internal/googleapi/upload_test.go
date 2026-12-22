@@ -20,7 +20,6 @@ func uploadClient(t *testing.T, handler http.HandlerFunc) *googleapi.Client {
 	t.Cleanup(srv.Close)
 	return &googleapi.Client{
 		YouTubeBaseURL:      srv.URL + "/youtube/v3",
-		DriveBaseURL:        srv.URL + "/drive/v3",
 		UploadBaseURL:       srv.URL + "/upload/youtube/v3",
 		DriveUserContentURL: srv.URL + "/usercontent/download",
 	}
@@ -117,7 +116,7 @@ func TestSesi404DanURIAsing(t *testing.T) {
 	})
 	ctx := context.Background()
 	// Pancing handler untuk mendapatkan URI mock, lalu query sesi 404.
-	_, _ = client.NewShareDownloader("").Metadata(ctx, googleapi.ShareRef{ID: "file123"})
+	_, _ = client.NewShareDownloader().Metadata(ctx, googleapi.ShareRef{ID: "file123"})
 	_, err := client.QueryUploadOffset(ctx, "tok", sessionURI, 8)
 	if googleapi.CodeOf(err) != "session_not_found" {
 		t.Errorf("sesi 404 harus session_not_found, dapat %v", err)
@@ -216,7 +215,7 @@ func TestSesi308LocationTidakDiikutiDriveTetapRedirect(t *testing.T) {
 	})
 	ctx := context.Background()
 	buf := make([]byte, 4)
-	if err := client.NewShareDownloader("").DownloadRange(ctx, googleapi.ShareRef{ID: "file123"}, 0, 8, buf); err != nil {
+	if err := client.NewShareDownloader().DownloadRange(ctx, googleapi.ShareRef{ID: "file123"}, 0, 8, buf); err != nil {
 		t.Fatalf("unduh Drive harus mengikuti redirect: %v", err)
 	}
 	if string(buf) != "abcd" {

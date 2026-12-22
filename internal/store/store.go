@@ -395,6 +395,13 @@ CREATE TABLE activity_log (
 CREATE INDEX idx_activity_log_user ON activity_log(user_id, created_at, id);
 CREATE INDEX idx_activity_log_created ON activity_log(created_at, id);
 `,
+	// v8: API key Google Drive dihapus total (keputusan user
+	// 2026-12-22). File link berbagi hanya diambil lewat endpoint
+	// publik usercontent; nilai terenkripsi yang mungkin tersimpan
+	// dibuang, data lain utuh.
+	`
+DELETE FROM settings WHERE key = 'drive_api_key_enc';
+`,
 }
 
 // Open membuka (membuat bila belum ada) database SQLite di dataDir/awanplod.db

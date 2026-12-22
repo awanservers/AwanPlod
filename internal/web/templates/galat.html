@@ -1,7 +1,10 @@
 {{template "head" .}}
-<h1>Penautan Gagal</h1>
-<section class="panel">
+<div class="error-page">
+  <h1>Penautan Gagal</h1>
   {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
-  <p><a href="/channel">Ke halaman Channel</a> · <a href="/pengaturan">Ke Pengaturan</a></p>
-</section>
+  <p>
+    <a class="btn btn-primary" href="/channel">Ke Channel</a>
+    <a class="btn" href="/pengaturan">Ke Pengaturan</a>
+  </p>
+</div>
 {{template "foot" .}}

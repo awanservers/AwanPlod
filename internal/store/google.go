@@ -301,30 +301,6 @@ func (s *Store) MarkAllGoogleNeedsRelink(ctx context.Context, reason string) err
 	return err
 }
 
-// settingDriveAPIKeyEnc adalah kunci settings untuk API key Google
-// Drive terenkripsi (jalur utama unduhan link berbagi). Nilai yang
-// tersimpan adalah ciphertext AES-256-GCM, tidak pernah plaintext.
-const settingDriveAPIKeyEnc = "drive_api_key_enc"
-
-// DriveAPIKeyEnc membaca API key Drive terenkripsi; ErrNotFound bila
-// admin belum mengisinya (unduhan memakai fallback usercontent).
-func (s *Store) DriveAPIKeyEnc(ctx context.Context) (string, error) {
-	return s.GetSetting(ctx, settingDriveAPIKeyEnc)
-}
-
-// SaveDriveAPIKeyEnc menyimpan API key Drive yang sudah dienkripsi
-// pemanggil.
-func (s *Store) SaveDriveAPIKeyEnc(ctx context.Context, enc string) error {
-	return s.SetSetting(ctx, settingDriveAPIKeyEnc, enc)
-}
-
-// DeleteDriveAPIKey menghapus API key Drive tersimpan; unduhan link
-// berbagi kembali memakai fallback usercontent.
-func (s *Store) DeleteDriveAPIKey(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, settingDriveAPIKeyEnc)
-	return err
-}
-
 // OAuthState adalah state penautan yang sedang berjalan. Hanya hash
 // state yang disimpan; state mentah hanya ada di URL Google dan
 // ingatan browser admin selama alur berjalan.

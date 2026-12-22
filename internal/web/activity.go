@@ -13,7 +13,7 @@ import (
 // best-effort: kegagalan mencatat tidak menggagalkan tindakan utama.
 // subjectID adalah akun pemilik history; actor adalah pelakunya
 // (nil untuk worker/sistem). Pesan bahasa manusia satu baris dan
-// tidak boleh memuat secret/token/API key/kata sandi.
+// tidak boleh memuat secret/token/kata sandi.
 func (s *Server) logActivity(ctx context.Context, subjectID int64, actor *store.User, action, message string, taskID, channelID int64) {
 	entry := store.ActivityEntry{
 		UserID: subjectID, Action: action, Message: message,

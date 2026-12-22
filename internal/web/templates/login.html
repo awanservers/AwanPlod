@@ -1,17 +1,21 @@
 {{template "head" .}}
+<div class="auth-wrap">
 <section class="auth-card">
   <h1>Masuk</h1>
-  <p class="muted">Masuk ke panel AwanPlod untuk mengelola antrean unggahan.</p>
   {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
   <form method="post" action="/login">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label>Nama pengguna
+    <label class="field">Nama pengguna
       <input type="text" name="username" value="{{.Username}}" autocomplete="username" required autofocus>
     </label>
-    <label>Kata sandi
-      <input type="password" name="password" autocomplete="current-password" required>
+    <label class="field">Kata sandi
+      <span class="password-wrap">
+        <input type="password" name="password" autocomplete="current-password" required>
+        <button type="button" class="password-toggle" data-password-toggle aria-pressed="false">Lihat</button>
+      </span>
     </label>
     <button type="submit" class="btn btn-primary btn-block">Masuk</button>
   </form>
 </section>
+</div>
 {{template "foot" .}}

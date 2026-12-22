@@ -1,5 +1,5 @@
 // Package secretbox mengenkripsi nilai rahasia (Client Secret Google,
-// refresh token channel, API key Drive) sebelum disimpan di SQLite.
+// refresh token channel) sebelum disimpan di SQLite.
 //
 // Kunci AES-256 diturunkan dari AWANPLOD_SECRET dengan HKDF-SHA256 per
 // konteks pemakaian, jadi ciphertext satu konteks tidak bisa dibuka
@@ -30,9 +30,6 @@ import (
 const (
 	ContextGoogleClientSecret  = "google-client-secret"
 	ContextChannelRefreshToken = "channel-refresh-token"
-	// ContextDriveAPIKey: API key Google Drive untuk unduhan link
-	// berbagi; terenkripsi, tidak tampil balik, tidak masuk log.
-	ContextDriveAPIKey = "drive-api-key"
 	// ContextUploadSessionURI: URI sesi resumable YouTube adalah
 	// kredensial kemampuan untuk melanjutkan upload; perlakukan
 	// seperti token (terenkripsi, tidak tampil, tidak masuk log).

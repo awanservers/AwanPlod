@@ -99,26 +99,6 @@ func (r *Refresher) persistRotatedRefreshToken(ctx context.Context, oldToken, ne
 	return nil
 }
 
-// DriveAPIKey membaca API key Google Drive terenkripsi untuk unduhan
-// link berbagi. Belum diisi menghasilkan ("", nil): pemanggil memakai
-// fallback usercontent. Ciphertext tak terbaca (AWANPLOD_SECRET
-// berganti) juga menghasilkan ("", nil) agar unduhan tetap jalan lewat
-// fallback; admin mengisi ulang API key di Pengaturan.
-func (r *Refresher) DriveAPIKey(ctx context.Context) (string, error) {
-	enc, err := r.Store.DriveAPIKeyEnc(ctx)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	key, err := r.Box.Decrypt(secretbox.ContextDriveAPIKey, enc)
-	if err != nil {
-		return "", nil
-	}
-	return key, nil
-}
-
 // StatusFromError memetakan kegagalan validasi/refresh ke status
 // tautan tersimpan: invalid_grant (izin mati), insufficient_scope
 // (izin menyusut), token tak terbaca, dan kredensial belum diisi =

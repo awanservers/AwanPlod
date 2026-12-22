@@ -1,8 +1,7 @@
 {{template "head" .}}
 <h1>Log Aktivitas</h1>
 {{if eq .User.Role "admin"}}
-<p class="muted">Aktivitas semua akun: masuk, penautan channel, tugas, dan hasil upload. Saring per akun bila perlu.</p>
-<form method="get" action="/log" class="inline-form">
+<form method="get" action="/log" class="filter-bar">
   <label>Akun
     <select name="akun">
       <option value="">Semua akun</option>
@@ -11,25 +10,25 @@
   </label>
   <button type="submit" class="btn">Saring</button>
 </form>
-{{else}}
-<p class="muted">Aktivitas akun Anda: masuk, penautan channel, tugas, dan hasil upload channel Anda.</p>
 {{end}}
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
 
 <section class="panel">
   {{if .Activity}}
-  <ul class="rows">
+  <p class="result-count">{{len .Activity}} aktivitas terakhir</p>
+  <ul class="rows log-rows">
     {{range .Activity}}
     <li class="row">
       <div class="row-main">
         <div>{{.Message}}</div>
-        <div class="muted">{{.When}}{{if eq $.User.Role "admin"}}{{if .Username}} · akun {{.Username}}{{end}}{{end}}{{if .ActorLabel}} · oleh {{.ActorLabel}}{{end}}</div>
+        {{if eq $.User.Role "admin"}}{{if .Username}}<div class="row-meta">akun {{.Username}}{{if and .ActorLabel (ne .ActorLabel .Username)}} · oleh {{.ActorLabel}}{{end}}</div>{{end}}{{end}}
       </div>
+      <div class="log-when">{{.When}}</div>
     </li>
     {{end}}
   </ul>
   {{else}}
-  <p class="empty">Belum ada aktivitas tercatat.</p>
+  <div class="empty-state"><p>Belum ada aktivitas tercatat.</p></div>
   {{end}}
 </section>
 {{template "foot" .}}

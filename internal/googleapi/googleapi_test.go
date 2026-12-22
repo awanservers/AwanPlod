@@ -61,7 +61,6 @@ func mockGoogleServer(t *testing.T, handler http.HandlerFunc) (*googleapi.Client
 		TokenURL:       srv.URL + "/token",
 		RevokeURL:      srv.URL + "/revoke",
 		YouTubeBaseURL: srv.URL + "/youtube",
-		DriveBaseURL:   srv.URL + "/drive",
 	}, srv
 }
 

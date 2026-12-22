@@ -1,102 +1,85 @@
 {{template "head" .}}
 <h1>Pengaturan</h1>
-<p class="muted">Kredensial OAuth dari project Google Cloud khusus AwanPlod. Dipakai menautkan channel YouTube. File video/thumbnail diambil dari link berbagi Google Drive (siapa saja yang memiliki link), tanpa menautkan akun Drive.</p>
 
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
 <div class="tabs" data-tabs>
     <div class="tablist" role="tablist" aria-label="Bagian pengaturan">
       <button type="button" role="tab" id="tab-oauth" aria-controls="panel-oauth" aria-selected="true" data-tab="oauth">Kredensial OAuth</button>
-      <button type="button" role="tab" id="tab-api-key" aria-controls="panel-api-key" aria-selected="false" data-tab="api-key">API Key Drive</button>
       <button type="button" role="tab" id="tab-sandi" aria-controls="panel-sandi" aria-selected="false" data-tab="sandi">Kata Sandi Saya</button>
       <button type="button" role="tab" id="tab-panduan" aria-controls="panel-panduan" aria-selected="false" data-tab="panduan">Panduan Google Cloud</button>
     </div>
     <section class="panel tabpanel" role="tabpanel" id="panel-oauth" aria-labelledby="tab-oauth" data-tabpanel="oauth" tabindex="0">
-  <h2>Kredensial OAuth Google</h2>
-  {{if .CredentialsSet}}
-  <p>Status: <span class="badge badge-ok">Terpasang</span></p>
-  {{else}}
-  <p>Status: <span class="badge badge-warn">Belum diisi</span></p>
-  {{end}}
-  <form method="post" action="/pengaturan/kredensial" class="form-stack">
+  {{if .OAuthError}}<p class="alert" role="alert">{{.OAuthError}}</p>{{end}}
+  {{if .OAuthWarning}}<p class="warning" role="alert">{{.OAuthWarning}}</p>{{end}}
+  <p>Status kredensial:{{if .CredentialsSet}}<span class="badge badge-ok">Terpasang</span>{{else}}<span class="badge badge-warn">Belum diisi</span>{{end}}</p>
+  <form method="post" action="/pengaturan/kredensial" class="form-stack form-narrow">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label>Client ID
+    <label class="field">Client ID <span class="req" aria-hidden="true">*</span>
       <input type="text" name="client_id" value="{{.ClientID}}" autocomplete="off" spellcheck="false" required>
     </label>
-    <label>Client Secret
-      <input type="password" name="client_secret" autocomplete="off" spellcheck="false"
-        placeholder="{{if .CredentialsSet}}Kosongkan untuk mempertahankan yang tersimpan{{else}}Tempel Client Secret dari Google Cloud{{end}}">
+    <label class="field">Client Secret{{if not .CredentialsSet}} <span class="req" aria-hidden="true">*</span>{{end}}
+      <span class="password-wrap">
+        <input type="password" name="client_secret" autocomplete="off" spellcheck="false"
+          placeholder="{{if .CredentialsSet}}Kosongkan untuk mempertahankan yang tersimpan{{else}}Tempel Client Secret dari Google Cloud{{end}}">
+        <button type="button" class="password-toggle" data-password-toggle aria-pressed="false">Lihat</button>
+      </span>
+      <span class="field-note">Tersimpan terenkripsi, tidak ditampilkan kembali. Mengganti Client ID membuat channel perlu ditautkan ulang.</span>
     </label>
-    <p class="muted">Client Secret disimpan terenkripsi dan tidak pernah ditampilkan kembali. Mengganti Client ID membuat channel yang sudah tertaut perlu ditautkan ulang.</p>
     <button type="submit" class="btn btn-primary">Simpan Kredensial</button>
   </form>
 
-  <h3>Redirect URI</h3>
-  <p class="muted">Salin nilai ini persis ke daftar Authorized redirect URIs pada OAuth Client di Google Cloud:</p>
-  <input type="text" readonly value="{{.RedirectURI}}" aria-label="Redirect URI">
-    </section>
-    <section class="panel tabpanel" role="tabpanel" id="panel-api-key" aria-labelledby="tab-api-key" data-tabpanel="api-key" tabindex="0">
-  <h2>API Key Google Drive</h2>
-  <p class="muted">Jalur utama mengambil file dari link berbagi Google Drive memakai Drive API dengan API key dari project Google Cloud yang sama. Buat API key di Google Cloud, lalu batasi (restrict) API key itu hanya untuk Google Drive API. File tetap wajib dibagikan sebagai siapa saja yang memiliki link; AwanPlod tidak mengakses akun Drive siapa pun.</p>
-  {{if .DriveAPIKeySet}}
-  <p>Status: <span class="badge badge-ok">Terpasang</span></p>
-  {{else}}
-  <p>Status: <span class="badge badge-warn">Belum diisi</span> <span class="muted">Unduhan link berbagi memakai jalur publik (usercontent) yang lebih rawan kuota unduhan dan halaman peringatan Google.</span></p>
-  {{end}}
-  <form method="post" action="/pengaturan/api-key" class="form-stack">
+  <h3>Upload File JSON</h3>
+  <form method="post" action="/pengaturan/kredensial-json" enctype="multipart/form-data" class="form-stack form-narrow">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label>API key Google Drive
-      <input type="password" name="drive_api_key" autocomplete="off" spellcheck="false"
-        placeholder="{{if .DriveAPIKeySet}}Kosongkan untuk mempertahankan yang tersimpan{{else}}Tempel API key dari Google Cloud{{end}}">
+    <label class="field">File client_secret JSON <span class="req" aria-hidden="true">*</span>
+      <input type="file" name="client_secret_json" accept=".json,application/json" required>
+      <span class="field-note">Unduhan dari Google Cloud, jenis Web application. File tidak disimpan.</span>
     </label>
-    <p class="muted">API key disimpan terenkripsi dan tidak pernah ditampilkan kembali.</p>
-    <button type="submit" class="btn btn-primary">Simpan API Key</button>
+    <button type="submit" class="btn">Upload File JSON</button>
   </form>
-  {{if .DriveAPIKeySet}}
-  <form method="post" action="/pengaturan/api-key" class="inline-form"
-        data-confirm="Hapus API key Google Drive? Unduhan link berbagi akan memakai jalur publik (usercontent).">
-    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <input type="hidden" name="action" value="hapus">
-    <button type="submit" class="btn btn-danger">Hapus API Key</button>
-  </form>
-  {{end}}
-</section>
 
+  <h3>Redirect URI</h3>
+  <div class="copy-row form-medium">
+    <input type="text" id="redirect-uri" readonly value="{{.RedirectURI}}" aria-label="Redirect URI">
+    <button type="button" class="btn" data-copy-target="redirect-uri">Salin</button>
+  </div>
+  <p class="field-note">Tempel persis ke Authorized redirect URIs pada OAuth Client di Google Cloud.</p>
+    </section>
     <section class="panel tabpanel" role="tabpanel" id="panel-sandi" aria-labelledby="tab-sandi" data-tabpanel="sandi" tabindex="0">
-  <h2>Kata Sandi Saya</h2>
-  <form method="post" action="/pengaturan/sandi" class="form-stack">
+  <form method="post" action="/pengaturan/sandi" class="form-stack form-narrow">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label>Kata sandi saat ini
-      <input type="password" name="current_password" autocomplete="current-password" required>
+    <label class="field">Kata sandi saat ini <span class="req" aria-hidden="true">*</span>
+      <span class="password-wrap">
+        <input type="password" name="current_password" autocomplete="current-password" required>
+        <button type="button" class="password-toggle" data-password-toggle aria-pressed="false">Lihat</button>
+      </span>
     </label>
-    <label>Kata sandi baru (minimal 10 karakter)
+    <label class="field">Kata sandi baru <span class="req" aria-hidden="true">*</span>
       <input type="password" name="password" autocomplete="new-password" required>
+      <span class="field-note">Minimal 10 karakter. Sesi di perangkat lain dicabut.</span>
     </label>
-    <label>Ulangi kata sandi baru
+    <label class="field">Ulangi kata sandi baru <span class="req" aria-hidden="true">*</span>
       <input type="password" name="password_confirm" autocomplete="new-password" required>
     </label>
-    <p class="muted">Sesi lama di perangkat lain akan dicabut; sesi ini tetap masuk.</p>
-    <button type="submit" class="btn">Ganti Kata Sandi</button>
+    <button type="submit" class="btn btn-primary">Ganti Kata Sandi</button>
   </form>
-</section>
+    </section>
 
     <section class="panel tabpanel" role="tabpanel" id="panel-panduan" aria-labelledby="tab-panduan" data-tabpanel="panduan" tabindex="0">
-  <h2>Panduan Singkat Google Cloud</h2>
-  <ol>
-    <li>Buat project Google Cloud khusus untuk AwanPlod ini.</li>
-    <li>Aktifkan YouTube Data API v3 dan Google Drive API pada project tersebut. Saat pertama membuka Google Auth Platform, selesaikan Get Started dengan Audience <strong>External</strong> (channel bisa beda-beda akun Google).</li>
-    <li>Buat OAuth Client jenis Web application, lalu isi Authorized redirect URIs dengan Redirect URI di atas.</li>
-    <li>Tempel Client ID dan Client Secret hasilnya ke form di atas.</li>
-    <li>Sebelum Publish ke Production, isi Branding dengan halaman publik AwanPlod sendiri:
+  <ol class="guide">
+    <li>Buat project Google Cloud khusus AwanPlod.</li>
+    <li>Aktifkan <strong>YouTube Data API v3</strong>.</li>
+    <li>Buka Google Auth Platform, selesaikan Get Started. Audience: <strong>External</strong>.</li>
+    <li>Isi Branding:
       homepage <code>https://awanplod.awanservers.com/about</code>,
       privacy <code>https://awanplod.awanservers.com/privacy</code>,
       terms <code>https://awanplod.awanservers.com/terms</code>,
-      dan Authorized domain <code>awanservers.com</code> (domain utama, bukan subdomain).</li>
-    <li>Buat API key pada project yang sama, batasi (restrict) hanya untuk Google Drive API, lalu tempel ke form API Key Google Drive di atas.</li>
-    <li>Terakhir, pada Audience, Publish aplikasi ke Production agar izin penautan tidak kedaluwarsa. Jangan submit verifikasi Google; saat menautkan channel, klik lewat layar peringatan aplikasi belum terverifikasi.</li>
+      Authorized domain <code>awanservers.com</code>.</li>
+    <li>Buat OAuth Client jenis <strong>Web application</strong>. Isi Authorized redirect URIs dengan Redirect URI dari tab Kredensial OAuth.</li>
+    <li>Unduh file <code>client_secret_....json</code>, lalu upload di tab Kredensial OAuth. Atau tempel Client ID dan Client Secret manual.</li>
+    <li>Di Audience, Publish ke <strong>Production</strong>. Jangan submit verifikasi; saat menautkan channel, klik lewat layar peringatan aplikasi belum terverifikasi.</li>
+    <li>Tautkan channel di halaman <a href="/channel">Channel</a>.</li>
   </ol>
-  <p class="muted">Sesudah kredensial tersimpan, tautkan channel di halaman <a href="/channel">Channel</a>. File tugas cukup dibagikan sebagai siapa saja yang memiliki link di Google Drive. Panduan deploy lengkap ada di README.</p>
-  <h3>Akun Pengguna</h3>
-  <p class="muted">Satu akun terikat tepat satu channel. Buat akun, nonaktifkan, reset kata sandi, dan putuskan ikatan channel dari menu <a href="/pengguna">Pengguna</a>.</p>
     </section>
 </div>
 {{template "foot" .}}

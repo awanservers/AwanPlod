@@ -131,7 +131,8 @@ func TestBuatTugasSuksesDashboardDetailDanPolling(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET / = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Musik Santai untuk Belajar", "Antre", "Channel Musik", "23 Des 2026 09:00 WIB", "0%"} {
+	// Progress 0% tidak ditampilkan: bar hanya selagi upload jalan.
+	for _, want := range []string{"Musik Santai untuk Belajar", "Antre", "Channel Musik", "23 Des 2026 09:00 WIB"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("beranda tidak memuat %q", want)
 		}
@@ -142,7 +143,7 @@ func TestBuatTugasSuksesDashboardDetailDanPolling(t *testing.T) {
 		t.Fatalf("GET detail = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"Musik", "bukan untuk anak-anak", "mengandung konten sintetis/AI",
+		"Musik", "Made for kids", "Konten sintetis/AI",
 		"musik santai, instrumental, belajar", "Batalkan Tugas", "Edit Jadwal",
 	} {
 		if !strings.Contains(body, want) {

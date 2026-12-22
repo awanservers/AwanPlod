@@ -28,7 +28,7 @@ reviewer dibatasi scope fitur). Tangani saat menyentuh area terkait.
 
 - **Probe pembuatan tugas belum memeriksa canDownload/MIME.**
   `probeDriveLinks` hanya menolak link privat/halaman peringatan;
-  file dengan `canDownload=false` (jalur API key) atau MIME yang
+  file yang unduhannya dibatasi pemilik atau MIME yang
   jelas bukan video (video) / bukan JPEG-PNG-GIF (thumbnail) tetap
   lolos pembuatan tugas dan baru ditolak worker saat upload
   (perlu_perhatian/gagal dengan pesan jelas). Perketat probe agar
@@ -44,23 +44,23 @@ reviewer dibatasi scope fitur). Tangani saat menyentuh area terkait.
 
 ## Link berbagi Drive (2026-12-22, sesudah v0.1)
 
-- **Jalur fallback usercontent tidak resmi.** Endpoint
+- **Jalur usercontent tidak resmi.** Endpoint
   `drive.usercontent.google.com/download` bukan API terdokumentasi:
   Google bisa mengubah perilaku/redirect-nya, membatasi kuota unduhan
-  per file (halaman peringatan HTML, ditolak bersih sebagai
-  perlu_perhatian), atau menolak Range untuk file tertentu. Jalur
-  utama yang didukung adalah Drive API + API key; fallback hanya
-  jaring pengaman bila API key belum diisi/ditolak. Belum terverifikasi
+  per file (halaman peringatan HTML ditolak bersih; 429 kuota
+  di-retry otomatis menghormati Retry-After), atau menolak Range
+  untuk file tertentu. Ini satu-satunya jalur unduhan sejak API key
+  Drive dihapus total (keputusan user 2026-12-22). Belum terverifikasi
   ke Google asli (tidak ada link/file uji live): bentuk persis respons
   file besar, resource key, dan kuota unduhan perlu uji live video
   kecil terjadwal sebelum percaya penuh.
-- **MIME fallback bisa application/octet-stream** bila nama file tanpa
+- **MIME bisa application/octet-stream** bila nama file tanpa
   ekstensi dikenal; worker menerimanya dan membiarkan YouTube menilai
   isi. Thumbnail wajib magic bytes JPEG/PNG/GIF (MIME dari magic
   bytes, bukan header).
-- **md5 hanya dari jalur API key.** Fallback tidak menyediakan md5,
-  jadi verifikasi hash dilewati (dicatat di log), sama seperti resume
-  dari offset >0.
+- **Tidak ada verifikasi hash file.** Endpoint usercontent tidak
+  menyediakan md5, jadi integritas hanya dijaga verifikasi panjang
+  tiap potongan + offset yang diakui YouTube.
 - **File yang pengaturan berbaginya diubah jadi privat di tengah
   antre** gagal perlu_perhatian saat worker mengambilnya; perbaiki
   berbagi lalu Ulangi (upload lanjut dari offset sesi).

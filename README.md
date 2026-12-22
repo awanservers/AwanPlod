@@ -33,8 +33,7 @@ Status: v0.1 Task 1–6 selesai (fondasi/auth, OAuth channel, tugas,
 worker streaming, QA + screenshot di `docs/screenshots/`, Docker +
 panduan deploy ini), lalu Drive diganti mode link berbagi saja
 (2026-12-22): tidak ada tautkan akun Drive / scope Drive; file wajib
-anyone-with-link, diambil lewat Drive API + API key atau fallback
-endpoint publik usercontent. Lalu RBAC (2026-12-22): 1 akun = 1
+anyone-with-link, diambil lewat endpoint publik usercontent. Lalu RBAC (2026-12-22): 1 akun = 1
 channel, history/log per akun, penautan dua jalur (pengguna sendiri
 atau admin memasangkan ke akun tujuan). Belum pernah diuji ke Google asli (semua uji Google
 memakai mock) dan belum dideploy ke VPS; image Docker juga belum pernah
@@ -156,15 +155,15 @@ AwanStream**: kredensial, Branding, dan halaman publiknya milik AwanPlod
 sendiri. Satu proyek ini dipakai semua channel yang ditautkan (satu
 Client ID/Secret untuk semuanya; channel boleh beda-beda akun Google;
 kuota 100 upload/hari berbagi per proyek). File Drive tidak ditautkan:
-diambil dari link berbagi anyone-with-link, jalur utamanya Drive API
-dengan API key proyek yang sama.
+diambil dari link berbagi anyone-with-link lewat endpoint publik
+usercontent; tidak perlu API key Drive.
 
 Urutan yang aman: domain + TLS di atas hidup dulu, baru langkah Google
 ini, dan **Publish ke Production sebelum menautkan channel**.
 
 1. Buat proyek Google Cloud baru khusus AwanPlod.
-2. Aktifkan dua API di proyek itu: **YouTube Data API v3** dan
-   **Google Drive API**.
+2. Aktifkan **YouTube Data API v3** di proyek itu. (Google Drive
+   API tidak perlu diaktifkan.)
 3. Pertama kali membuka **Google Auth Platform**, selesaikan tahap
    awal **Get Started** lebih dulu sebelum menu lain:
    - **App Name**: `AwanPlod`
@@ -214,16 +213,12 @@ ini, dan **Publish ke Production sebelum menautkan channel**.
    samakan persis, termasuk skema https dan tanpa garis miring akhir.)
    Client Secret hanya ditampilkan sekali saat client dibuat — simpan
    di password manager saat itu juga.
-8. Buat **API key** di proyek Google yang sama (Google Cloud Console
-   → APIs & Services → Credentials → Create credentials → API key),
-   lalu **batasi (restrict) API key itu hanya untuk Google Drive
-   API**. API key ini jalur utama mengambil file dari link berbagi
-   Drive; tanpa API key AwanPlod memakai endpoint publik usercontent
-   yang lebih rawan kuota unduhan/halaman peringatan Google.
-9. Masuk panel sebagai admin → **Pengaturan**, tempel Client ID +
-   Client Secret, simpan; lalu tempel API key Drive pada form **API
-   Key Google Drive**, simpan. Keduanya tersimpan terenkripsi
-   (AES-256-GCM) dan tidak pernah ditampilkan kembali.
+8. Masuk panel sebagai admin → **Pengaturan** tab **Kredensial
+   OAuth**: upload file `client_secret_....json` yang diunduh saat
+   OAuth Client dibuat (hanya jenis Web application; file tidak
+   disimpan), atau tempel Client ID + Client Secret manual, simpan.
+   Kredensial tersimpan terenkripsi (AES-256-GCM) dan tidak pernah
+   ditampilkan kembali.
 
 ## Menautkan channel YouTube
 
@@ -269,9 +264,8 @@ dan file wajib dibagikan sebagai **Siapa saja yang memiliki link**
 pesan jelas. AwanPlod tidak mengakses akun Drive siapa pun.
 
 Jalur unduhan per potongan 8 MiB (resume dari offset YouTube tetap
-jalan): utama Drive API dengan API key di Pengaturan (dikirim sebagai
-header, bukan URL); bila API key belum diisi/ditolak, fallback
-endpoint publik `drive.usercontent.google.com/download`. Halaman
+jalan): endpoint publik `drive.usercontent.google.com/download`
+(resourcekey diteruskan bila link membawanya). Halaman
 peringatan HTML dari Google (kuota unduhan/link belum publik) selalu
 ditolak bersih, tidak pernah diteruskan ke YouTube.
 
@@ -400,10 +394,10 @@ segera sebelum orang lain membuka panel.
 ## Mengganti AWANPLOD_SECRET
 
 Jangan diganti sembarangan. Client Secret Google, refresh token
-channel, API key Drive, dan URI sesi upload terenkripsi dengan kunci turunan
+channel, dan URI sesi upload terenkripsi dengan kunci turunan
 secret itu. Menggantinya membuat nilai lama tidak bisa dibuka: sesi
 login semua pengguna gugur, kredensial OAuth harus diisi ulang di
-Pengaturan, API key Drive diisi ulang, channel harus ditautkan ulang, dan tugas yang
+Pengaturan, channel harus ditautkan ulang, dan tugas yang
 sedang diupload bisa gagal lalu perlu diulangi sesudah tautan pulih.
 Data tugas/jadwalnya sendiri tetap ada. Rotasi kunci tanpa tautkan
 ulang tidak didukung v0.1.

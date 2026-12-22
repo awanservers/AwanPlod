@@ -99,14 +99,14 @@ func (s *Store) ClearUploadSession(ctx context.Context, id int64) error {
 	return transitionResult(res, err)
 }
 
-// SaveDriveMetadata mencatat ukuran/MIME/md5 file video dari metadata
-// Drive sebelum streaming dimulai.
-func (s *Store) SaveDriveMetadata(ctx context.Context, id, size int64, mime, md5 string) error {
+// SaveDriveMetadata mencatat ukuran/MIME file video dari metadata
+// link berbagi sebelum streaming dimulai.
+func (s *Store) SaveDriveMetadata(ctx context.Context, id, size int64, mime string) error {
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE tasks SET drive_size = ?, drive_mime = ?, drive_md5 = ?,
+		UPDATE tasks SET drive_size = ?, drive_mime = ?,
 			updated_at = ?
 		WHERE id = ? AND status IN `+processingStatuses,
-		size, mime, md5, formatTime(time.Now()), id)
+		size, mime, formatTime(time.Now()), id)
 	return transitionResult(res, err)
 }
 

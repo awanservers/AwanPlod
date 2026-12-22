@@ -58,6 +58,15 @@ const (
 	// deskripsi s.d. 5000 byte, jadi 64 KiB jauh di atas kebutuhan sah
 	// sekaligus menolak body raksasa sebelum diparse.
 	maxFormBodyBytes = 64 << 10
+
+	// credentialsJSONPath adalah satu-satunya form multipart panel:
+	// upload file client_secret JSON Google di Pengaturan.
+	credentialsJSONPath = "/pengaturan/kredensial-json"
+	// maxCredentialsJSONBodyBytes membatasi body upload JSON itu.
+	// Lebih besar dari batas file-nya (64 KiB, ditegakkan handler
+	// dengan pesan bahasa manusia) agar file kebesaran yang wajar
+	// tetap sampai ke handler, bukan ditolak 413 polos middleware.
+	maxCredentialsJSONBodyBytes = 1 << 20
 )
 
 // Options adalah opsi Server di luar dependensi wajib.
@@ -159,7 +168,7 @@ func New(st *store.Store, secret []byte, opts Options) (*Server, error) {
 	}
 	mux.HandleFunc("GET /pengaturan", admin(s.handleSettings))
 	mux.HandleFunc("POST /pengaturan/kredensial", admin(s.handleSaveCredentials))
-	mux.HandleFunc("POST /pengaturan/api-key", admin(s.handleSaveDriveAPIKey))
+	mux.HandleFunc("POST "+credentialsJSONPath, admin(s.handleUploadCredentialsJSON))
 	mux.HandleFunc("POST /pengaturan/sandi", admin(s.handleChangeOwnPassword))
 	mux.HandleFunc("POST /channel/{id}/putus", admin(s.handleDisconnectChannel))
 	mux.HandleFunc("GET /pengguna", admin(s.handleUsers))
@@ -231,13 +240,16 @@ type pageData struct {
 	// Form diisi ulang sesudah validasi gagal (tanpa kata sandi).
 	Username string
 
-	// Halaman Pengaturan. API key Drive hanya status terpasang/tidak;
-	// nilainya tidak pernah masuk lapisan tampilan.
+	// Halaman Pengaturan.
 	CredentialsSet bool
 	ClientID       string
-	DriveAPIKeySet bool
-	RedirectURI    string
-	Users          []panelUserView
+	// OAuthError/OAuthWarning tampil di dalam tab Kredensial OAuth
+	// (upload file JSON), bukan di atas tab, agar tidak tersembunyi
+	// saat tab lain yang terbuka.
+	OAuthError   string
+	OAuthWarning string
+	RedirectURI  string
+	Users        []panelUserView
 	// OperatorUsername diisi ulang sesudah buat-akun gagal validasi.
 	OperatorUsername string
 
@@ -310,7 +322,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		// handler jalan. Callback OAuth membawa code sekali pakai di URL.
 		switch {
 		case r.URL.Path == "/" || r.URL.Path == "/login" || r.URL.Path == "/setup" ||
-			r.URL.Path == "/pengaturan" || r.URL.Path == "/oauth/callback" ||
+			strings.HasPrefix(r.URL.Path, "/pengaturan") || r.URL.Path == "/oauth/callback" ||
 			r.URL.Path == "/pengguna" || r.URL.Path == "/log" ||
 			strings.HasPrefix(r.URL.Path, "/channel") ||
 			strings.HasPrefix(r.URL.Path, "/tugas") ||
@@ -326,7 +338,11 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxFormBodyBytes)
+			limit := int64(maxFormBodyBytes)
+			if r.URL.Path == credentialsJSONPath {
+				limit = maxCredentialsJSONBodyBytes
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -348,13 +364,31 @@ func isUnsafeMethod(method string) bool {
 func (s *Server) csrfProtect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isUnsafeMethod(r.Method) {
-			// Form panel biasa urlencoded; multipart ditolak agar
+			// Form panel biasa urlencoded; multipart hanya untuk
+			// upload file JSON kredensial, ditolak di rute lain agar
 			// ParseMultipartForm tidak menumpuk file temp di disk.
 			if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
-				http.Error(w, "Format form tidak didukung.", http.StatusUnsupportedMediaType)
-				return
-			}
-			if err := parseRequestForm(r); err != nil {
+				if r.URL.Path != credentialsJSONPath {
+					http.Error(w, "Format form tidak didukung.", http.StatusUnsupportedMediaType)
+					return
+				}
+				// maxMemory >= batas body: seluruh multipart tinggal
+				// di RAM, tidak ada file temp di disk. File JSON
+				// tidak pernah disimpan; handler membacanya dari
+				// memori lalu membuangnya.
+				if err := r.ParseMultipartForm(maxCredentialsJSONBodyBytes); err != nil {
+					var maxErr *http.MaxBytesError
+					if errors.As(err, &maxErr) {
+						http.Error(w, "Permintaan terlalu besar.", http.StatusRequestEntityTooLarge)
+						return
+					}
+					http.Error(w, "Form tidak valid.", http.StatusBadRequest)
+					return
+				}
+				if r.MultipartForm != nil {
+					defer r.MultipartForm.RemoveAll()
+				}
+			} else if err := parseRequestForm(r); err != nil {
 				var maxErr *http.MaxBytesError
 				if errors.As(err, &maxErr) {
 					http.Error(w, "Permintaan terlalu besar.", http.StatusRequestEntityTooLarge)
@@ -615,7 +649,7 @@ var knownPathPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`^/static/(style\.css|app\.js)$`),
 	regexp.MustCompile(`^/tugas(/baru|/\d+|/\d+/(batal|ulangi|jadwal))?$`),
 	regexp.MustCompile(`^/api/tugas$`),
-	regexp.MustCompile(`^/pengaturan/(kredensial|api-key|sandi)$`),
+	regexp.MustCompile(`^/pengaturan/(kredensial|kredensial-json|sandi)$`),
 	regexp.MustCompile(`^/pengguna(/\d+/(sandi|nonaktif|aktif|hapus|putus-channel))?$`),
 	regexp.MustCompile(`^/channel/(tautkan|\d+/(cek|putus))$`),
 	regexp.MustCompile(`^/oauth/callback$`),

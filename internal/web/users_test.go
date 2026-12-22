@@ -22,14 +22,14 @@ func TestKelolaAkunDiMenuPengguna(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /pengguna = %d, mau 200", resp.StatusCode)
 	}
-	for _, want := range []string{"Semua Akun", "Buat Akun Baru", adminUser, "Belum terikat channel"} {
+	for _, want := range []string{"Daftar Akun", "Buat Akun", "Reset Kata Sandi", adminUser, "Belum terikat channel"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("menu pengguna tidak memuat %q", want)
 		}
 	}
 	_, settingsBody := admin.do(http.MethodGet, "/pengaturan", nil)
 	if !strings.Contains(settingsBody, "Kata Sandi Saya") ||
-		strings.Contains(settingsBody, "Buat Akun Baru") {
+		strings.Contains(settingsBody, "Daftar Akun") {
 		t.Error("pengaturan harus hanya kredensial + sandi sendiri, bukan kelola akun")
 	}
 	csrf := csrfFrom(t, body)
@@ -339,7 +339,7 @@ func TestMenuMultiPekerjaanBerTab(t *testing.T) {
 	setupAdmin(t, admin)
 	for path, tabs := range map[string][]string{
 		"/pengguna":   {"daftar", "buat", "reset"},
-		"/pengaturan": {"oauth", "api-key", "sandi", "panduan"},
+		"/pengaturan": {"oauth", "sandi", "panduan"},
 		"/tugas/baru": {"file", "metadata", "jadwal"},
 	} {
 		_, body := admin.do(http.MethodGet, path, nil)

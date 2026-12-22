@@ -2,22 +2,11 @@ package googleapi
 
 // Unduhan file Google Drive lewat link berbagi (anyone-with-link),
 // tanpa OAuth akun Drive dan tanpa scope drive.readonly.
-//
-// Dua jalur, urutan tetap:
-//
-//  1. Jalur utama Drive API (files.get metadata + alt=media) dengan
-//     API key proyek Google yang diisi admin. API key dikirim sebagai
-//     header X-Goog-Api-Key, tidak pernah sebagai query param, agar
-//     tidak bocor lewat URL di log/proxy. Resource key file (bila link
-//     membawanya) dikirim sebagai header X-Goog-Drive-Resource-Keys.
-//     Redirect ke host lain membuang kedua header itu (klien Go
-//     meneruskan header kustom lintas host secara bawaan); redirect
-//     sesama host awal mempertahankannya.
-//  2. Fallback endpoint unduhan publik
-//     https://drive.usercontent.google.com/download?id=...&export=download&confirm=t
-//     bila API key belum diisi atau ditolak Google (401/403). Redirect
-//     diikuti, header Range dipakai untuk chunk/resume, ukuran/MIME
-//     dibaca dari header respons.
+// Satu-satunya jalur adalah endpoint unduhan publik
+// https://drive.usercontent.google.com/download?id=...&export=download&confirm=t
+// (resourcekey diteruskan bila link membawanya). Redirect diikuti,
+// header Range dipakai untuk chunk/resume, ukuran/MIME dibaca dari
+// header respons.
 //
 // File wajib dibagikan "Siapa saja yang memiliki link". Respons HTML
 // (halaman login/peringatan virus-scan/kuota) selalu ditolak bersih:
@@ -28,7 +17,6 @@ package googleapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -40,7 +28,7 @@ import (
 )
 
 // DefaultDriveUserContentURL adalah endpoint unduhan publik Google
-// Drive untuk file anyone-with-link (jalur fallback tanpa API key).
+// Drive untuk file anyone-with-link.
 const DefaultDriveUserContentURL = "https://drive.usercontent.google.com/download"
 
 // ShareRef adalah rujukan satu file Drive dari link berbagi: ID file
@@ -51,13 +39,13 @@ type ShareRef struct {
 	ResourceKey string
 }
 
-// DriveFile adalah metadata satu file Drive dari link berbagi.
+// DriveFile adalah metadata satu file Drive dari link berbagi,
+// dibaca dari header respons endpoint publik.
 type DriveFile struct {
 	ID          string
 	Name        string
 	MimeType    string
-	Size        int64  // -1 bila ukuran tidak diketahui
-	MD5Checksum string // kosong pada jalur fallback (tidak disediakan)
+	Size        int64 // -1 bila ukuran tidak diketahui
 	CanDownload bool
 }
 
@@ -97,51 +85,26 @@ func (c *Client) driveUserContentURL() string {
 	return DefaultDriveUserContentURL
 }
 
-// ShareDownloader mengunduh file link berbagi dengan satu API key
-// (boleh kosong). Keadaan apiKeyRejected diingat selama umur
-// downloader (satu tugas / satu validasi form): sekali API key
-// ditolak 401/403, permintaan berikutnya langsung memakai fallback
-// agar tidak membayar satu permintaan gagal per chunk. Buat
-// downloader baru per tugas agar API key yang baru diperbaiki admin
-// langsung terpakai pada tugas berikutnya.
+// ShareDownloader mengunduh file link berbagi lewat endpoint publik.
 type ShareDownloader struct {
-	client         *Client
-	apiKey         string
-	apiKeyRejected bool
+	client *Client
 }
 
-// NewShareDownloader membuat downloader link berbagi. apiKey kosong
-// berarti langsung jalur fallback usercontent.
-func (c *Client) NewShareDownloader(apiKey string) *ShareDownloader {
+// NewShareDownloader membuat downloader link berbagi.
+func (c *Client) NewShareDownloader() *ShareDownloader {
 	if c == nil {
 		c = &Client{}
 	}
-	return &ShareDownloader{client: c, apiKey: apiKey}
-}
-
-func (d *ShareDownloader) useAPIKey() bool {
-	return d.apiKey != "" && !d.apiKeyRejected
+	return &ShareDownloader{client: c}
 }
 
 // httpClient adalah klien khusus unduhan link berbagi: salinan klien
-// bersama dengan CheckRedirect yang membuang header X-Goog-Api-Key
-// dan X-Goog-Drive-Resource-Keys begitu redirect menuju host yang
-// berbeda dari host permintaan awal. Klien Go secara bawaan hanya
-// membuang header sensitif bawaannya (Authorization dll.) lintas
-// host; header kustom seperti kedua header Google itu diteruskan
-// utuh ke host tujuan redirect (mis. host unduhan/CDN), padahal API
-// key dan resource key hanya untuk host API awal. Redirect sesama
-// host awal mempertahankan kedua header. CheckRedirect klien asal
-// (bila ada) tetap dipanggil sesudah pembuangan; tanpa itu batas
-// bawaan Go (10 redirect) ditegakkan di sini.
+// bersama dengan CheckRedirect yang menegakkan batas bawaan Go
+// (10 redirect) bila klien asal tidak punya CheckRedirect sendiri.
 func (d *ShareDownloader) httpClient() *http.Client {
 	clone := *d.client.httpClient()
 	prev := clone.CheckRedirect
 	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
-			req.Header.Del("X-Goog-Api-Key")
-			req.Header.Del("X-Goog-Drive-Resource-Keys")
-		}
 		if prev != nil {
 			return prev(req, via)
 		}
@@ -153,29 +116,10 @@ func (d *ShareDownloader) httpClient() *http.Client {
 	return &clone
 }
 
-// apiRequest membangun permintaan Drive API terautentikasi API key.
-// API key hanya di header X-Goog-Api-Key (bukan query param) dan
-// resource key di header X-Goog-Drive-Resource-Keys.
-func (d *ShareDownloader) apiRequest(ctx context.Context, ref ShareRef, query url.Values) (*http.Request, error) {
-	rawURL := d.client.driveBaseURL() + "/files/" + url.PathEscape(ref.ID)
-	if len(query) > 0 {
-		rawURL += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, &Error{Message: humanMessage("", 0)}
-	}
-	req.Header.Set("X-Goog-Api-Key", d.apiKey)
-	if ref.ResourceKey != "" {
-		req.Header.Set("X-Goog-Drive-Resource-Keys", ref.ID+"/"+ref.ResourceKey)
-	}
-	return req, nil
-}
-
-// fallbackRequest membangun permintaan endpoint unduhan publik.
-// confirm=t melewati halaman konfirmasi unduhan file besar; file yang
-// tetap menjawab HTML (kuota/login/peringatan) ditolak pemanggil.
-func (d *ShareDownloader) fallbackRequest(ctx context.Context, ref ShareRef) (*http.Request, error) {
+// request membangun permintaan endpoint unduhan publik. confirm=t
+// melewati halaman konfirmasi unduhan file besar; file yang tetap
+// menjawab HTML (kuota/login/peringatan) ditolak pemanggil.
+func (d *ShareDownloader) request(ctx context.Context, ref ShareRef) (*http.Request, error) {
 	q := url.Values{
 		"id":      {ref.ID},
 		"export":  {"download"},
@@ -196,103 +140,13 @@ func (d *ShareDownloader) fallbackRequest(ctx context.Context, ref ShareRef) (*h
 	return req, nil
 }
 
-// Metadata mengambil metadata file link berbagi (ukuran/MIME/md5 bila
-// jalur API). Jalur fallback memakai permintaan Range kecil
-// (bytes=0-1023) dan membaca ukuran/MIME dari header respons, jadi
-// ini sekaligus cek akses ringan untuk validasi form tugas: tidak ada
-// unduhan penuh. Link privat menghasilkan CodeLinkInaccessible /
-// CodeLinkHTML.
+// Metadata memeriksa akses file link berbagi dengan permintaan Range
+// kecil (bytes=0-1023) dan membaca ukuran/MIME dari header respons,
+// jadi ini sekaligus cek akses ringan untuk validasi form tugas:
+// tidak ada unduhan penuh. Link privat menghasilkan
+// CodeLinkInaccessible / CodeLinkHTML.
 func (d *ShareDownloader) Metadata(ctx context.Context, ref ShareRef) (DriveFile, error) {
-	if d.useAPIKey() {
-		file, err := d.apiMetadata(ctx, ref)
-		if err == nil {
-			return file, nil
-		}
-		if status := StatusOf(err); status == http.StatusUnauthorized || status == http.StatusForbidden {
-			// API key ditolak (salah/belum diaktifkan Drive API-nya/
-			// dibatasi ke API lain): jatuh ke fallback publik.
-			d.apiKeyRejected = true
-		} else {
-			return DriveFile{}, err
-		}
-	}
-	return d.fallbackMetadata(ctx, ref)
-}
-
-// Probe adalah cek akses ringan saat tugas dibuat; sama dengan
-// Metadata (jalur fallback-nya hanya meminta 1 KiB pertama).
-func (d *ShareDownloader) Probe(ctx context.Context, ref ShareRef) (DriveFile, error) {
-	return d.Metadata(ctx, ref)
-}
-
-func (d *ShareDownloader) apiMetadata(ctx context.Context, ref ShareRef) (DriveFile, error) {
-	q := url.Values{
-		"fields":            {"id,name,mimeType,size,md5Checksum,capabilities(canDownload)"},
-		"supportsAllDrives": {"true"},
-	}
-	req, err := d.apiRequest(ctx, ref, q)
-	if err != nil {
-		return DriveFile{}, err
-	}
-	resp, err := d.httpClient().Do(req)
-	if err != nil {
-		return DriveFile{}, &Error{Message: humanMessage("", 0)}
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return DriveFile{}, &Error{Status: resp.StatusCode, Message: humanMessage("", resp.StatusCode)}
-	}
-	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusNotFound {
-			// Dengan API key, file privat/tidak ada/resource key
-			// kurang semuanya tampak 404: jelaskan sebagai link
-			// yang belum anyone-with-link.
-			return DriveFile{}, &Error{Code: CodeLinkInaccessible,
-				Status: resp.StatusCode, Message: msgLinkInaccessible}
-		}
-		return DriveFile{}, parseGoogleError(resp.StatusCode, body, resp.Header)
-	}
-	var payload struct {
-		ID           string `json:"id"`
-		Name         string `json:"name"`
-		MimeType     string `json:"mimeType"`
-		Size         string `json:"size"`
-		MD5Checksum  string `json:"md5Checksum"`
-		Capabilities struct {
-			CanDownload *bool `json:"canDownload"`
-		} `json:"capabilities"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return DriveFile{}, &Error{Status: resp.StatusCode,
-			Message: "Respons Google tidak bisa dibaca. Coba lagi nanti."}
-	}
-	file := DriveFile{
-		ID:          payload.ID,
-		Name:        payload.Name,
-		MimeType:    payload.MimeType,
-		Size:        -1,
-		MD5Checksum: payload.MD5Checksum,
-		// canDownload absen berarti tidak ada pembatasan yang dilaporkan.
-		CanDownload: payload.Capabilities.CanDownload == nil || *payload.Capabilities.CanDownload,
-	}
-	if file.ID == "" {
-		file.ID = ref.ID
-	}
-	if payload.Size != "" {
-		if size, err := strconv.ParseInt(payload.Size, 10, 64); err == nil {
-			file.Size = size
-		}
-	}
-	return file, nil
-}
-
-// fallbackMetadata memeriksa akses lewat endpoint publik dengan
-// Range 1 KiB pertama. Ukuran dari total Content-Range (206) atau
-// Content-Length (200); MIME dari Content-Type, dilengkapi tebakan
-// ekstensi nama file bila Google menjawab application/octet-stream.
-func (d *ShareDownloader) fallbackMetadata(ctx context.Context, ref ShareRef) (DriveFile, error) {
-	req, err := d.fallbackRequest(ctx, ref)
+	req, err := d.request(ctx, ref)
 	if err != nil {
 		return DriveFile{}, err
 	}
@@ -302,7 +156,7 @@ func (d *ShareDownloader) fallbackMetadata(ctx context.Context, ref ShareRef) (D
 		return DriveFile{}, &Error{Message: humanMessage("", 0)}
 	}
 	defer resp.Body.Close()
-	if err := checkFallbackStatus(resp); err != nil {
+	if err := checkStatus(resp); err != nil {
 		return DriveFile{}, err
 	}
 	// Baca paling banyak 1 KiB untuk mengendus halaman HTML yang
@@ -345,10 +199,16 @@ func (d *ShareDownloader) fallbackMetadata(ctx context.Context, ref ShareRef) (D
 	return file, nil
 }
 
-// checkFallbackStatus memetakan status endpoint publik ke error
-// bahasa manusia. HTML pada status berapa pun berarti halaman
+// Probe adalah cek akses ringan saat tugas dibuat; sama dengan
+// Metadata (hanya meminta 1 KiB pertama).
+func (d *ShareDownloader) Probe(ctx context.Context, ref ShareRef) (DriveFile, error) {
+	return d.Metadata(ctx, ref)
+}
+
+// checkStatus memetakan status endpoint publik ke error bahasa
+// manusia. HTML pada status berapa pun berarti halaman
 // peringatan/login/kuota, bukan file.
-func checkFallbackStatus(resp *http.Response) error {
+func checkStatus(resp *http.Response) error {
 	if isHTMLContentType(resp.Header.Get("Content-Type")) {
 		return &Error{Code: CodeLinkHTML, Status: resp.StatusCode, Message: msgLinkHTML}
 	}
@@ -384,8 +244,6 @@ func isHTMLContentType(contentType string) bool {
 // markup (<!DOCTYPE, <!--, <html, <script, <meta, <?xml, ...),
 // bukan file video/gambar asli: format video/gambar yang didukung
 // (MP4/MOV/WebM/MKV/AVI/MPEG, JPEG/PNG/GIF) tidak diawali pola itu.
-// Daftar awalan persis (doctype/html/head/body) tidak cukup: halaman
-// peringatan bisa diawali komentar, script, atau deklarasi XML.
 func looksLikeHTML(head []byte) bool {
 	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
 	head = bytes.TrimLeft(head, " \t\r\n\v\f")
@@ -452,39 +310,16 @@ func contentDispositionFilename(header string) string {
 
 // DownloadRange mengunduh tepat len(buf) byte mulai dari start ke
 // dalam buf (buffer chunk pemanggil, 8 MiB di worker). Validasi
-// ketat di kedua jalur: 206 dengan Content-Range persis yang diminta,
-// atau 200 hanya pada offset 0 yang Content-Length-nya persis
-// len(buf) (file utuh memang sebesar itu). Selain itu error dan tidak
-// ada byte yang diteruskan sebagai chunk sah. API key yang ditolak
-// 401/403 di tengah jalan beralih ke fallback pada offset yang sama.
+// ketat: 206 dengan Content-Range persis yang diminta, atau 200
+// hanya pada offset 0 yang Content-Length-nya persis len(buf) (file
+// utuh memang sebesar itu). Selain itu error dan tidak ada byte yang
+// diteruskan sebagai chunk sah.
 func (d *ShareDownloader) DownloadRange(ctx context.Context, ref ShareRef, start, total int64, buf []byte) error {
 	if len(buf) == 0 {
 		return nil
 	}
-	if d.useAPIKey() {
-		err := d.downloadRange(ctx, ref, start, total, buf, true)
-		if err == nil {
-			return nil
-		}
-		if status := StatusOf(err); status == http.StatusUnauthorized || status == http.StatusForbidden {
-			d.apiKeyRejected = true
-		} else {
-			return err
-		}
-	}
-	return d.downloadRange(ctx, ref, start, total, buf, false)
-}
-
-func (d *ShareDownloader) downloadRange(ctx context.Context, ref ShareRef, start, total int64, buf []byte, viaAPI bool) error {
 	end := start + int64(len(buf)) - 1
-	var req *http.Request
-	var err error
-	if viaAPI {
-		q := url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}}
-		req, err = d.apiRequest(ctx, ref, q)
-	} else {
-		req, err = d.fallbackRequest(ctx, ref)
-	}
+	req, err := d.request(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -516,14 +351,7 @@ func (d *ShareDownloader) downloadRange(ctx context.Context, ref ShareRef, start
 				Message: "Google Drive tidak menghormati permintaan rentang byte, jadi streaming dibatalkan agar file tidak terunduh utuh. Ulangi tugas ini."}
 		}
 	default:
-		if viaAPI {
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-			if resp.StatusCode == http.StatusNotFound {
-				return &Error{Code: CodeLinkInaccessible, Status: resp.StatusCode, Message: msgLinkInaccessible}
-			}
-			return parseGoogleError(resp.StatusCode, body, resp.Header)
-		}
-		return checkFallbackStatus(resp)
+		return checkStatus(resp)
 	}
 	if _, err := io.ReadFull(resp.Body, buf); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
@@ -540,36 +368,14 @@ func (d *ShareDownloader) downloadRange(ctx context.Context, ref ShareRef, start
 }
 
 // DownloadSmall mengunduh file kecil utuh ke memori (thumbnail, maks
-// maxBytes) lewat jalur yang sama, dan mengembalikan MIME-nya dari
-// magic bytes gambar. Magic bytes JPEG/PNG/GIF wajib: header
-// Content-Type image/* saja tidak cukup (halaman HTML/peringatan
-// bisa menyamar dengan header itu), dan MIME yang dikembalikan
-// selalu dari magic bytes, bukan header. Melebihi batas
-// menghasilkan kode file_too_large; halaman HTML ditolak bersih.
+// maxBytes) dan mengembalikan MIME-nya dari magic bytes gambar.
+// Magic bytes JPEG/PNG/GIF wajib: header Content-Type image/* saja
+// tidak cukup (halaman HTML/peringatan bisa menyamar dengan header
+// itu), dan MIME yang dikembalikan selalu dari magic bytes, bukan
+// header. Melebihi batas menghasilkan kode file_too_large; halaman
+// HTML ditolak bersih.
 func (d *ShareDownloader) DownloadSmall(ctx context.Context, ref ShareRef, maxBytes int64) ([]byte, string, error) {
-	if d.useAPIKey() {
-		data, mimeType, err := d.downloadSmall(ctx, ref, maxBytes, true)
-		if err == nil {
-			return data, mimeType, nil
-		}
-		if status := StatusOf(err); status == http.StatusUnauthorized || status == http.StatusForbidden {
-			d.apiKeyRejected = true
-		} else {
-			return nil, "", err
-		}
-	}
-	return d.downloadSmall(ctx, ref, maxBytes, false)
-}
-
-func (d *ShareDownloader) downloadSmall(ctx context.Context, ref ShareRef, maxBytes int64, viaAPI bool) ([]byte, string, error) {
-	var req *http.Request
-	var err error
-	if viaAPI {
-		q := url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}}
-		req, err = d.apiRequest(ctx, ref, q)
-	} else {
-		req, err = d.fallbackRequest(ctx, ref)
-	}
+	req, err := d.request(ctx, ref)
 	if err != nil {
 		return nil, "", err
 	}
@@ -582,14 +388,7 @@ func (d *ShareDownloader) downloadSmall(ctx context.Context, ref ShareRef, maxBy
 		return nil, "", &Error{Code: CodeLinkHTML, Status: resp.StatusCode, Message: msgLinkHTML}
 	}
 	if resp.StatusCode != http.StatusOK {
-		if viaAPI {
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-			if resp.StatusCode == http.StatusNotFound {
-				return nil, "", &Error{Code: CodeLinkInaccessible, Status: resp.StatusCode, Message: msgLinkInaccessible}
-			}
-			return nil, "", parseGoogleError(resp.StatusCode, body, resp.Header)
-		}
-		return nil, "", checkFallbackStatus(resp)
+		return nil, "", checkStatus(resp)
 	}
 	if resp.ContentLength > maxBytes {
 		return nil, "", &Error{Code: "file_too_large", Status: resp.StatusCode,

@@ -62,7 +62,7 @@ func TestTamperKonteksSalahDanSecretBedaDitolak(t *testing.T) {
 	}
 
 	// Konteks lain tidak bisa membuka ciphertext konteks ini.
-	if _, err := box.Decrypt(secretbox.ContextDriveAPIKey, enc); !errors.Is(err, secretbox.ErrDecrypt) {
+	if _, err := box.Decrypt(secretbox.ContextChannelRefreshToken, enc); !errors.Is(err, secretbox.ErrDecrypt) {
 		t.Errorf("konteks salah harus ErrDecrypt, dapat %v", err)
 	}
 

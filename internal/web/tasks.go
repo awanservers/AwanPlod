@@ -33,7 +33,7 @@ import (
 //     dengan submit/ulangi dijawab konflik jelas, bukan 500.
 //   - File Drive diambil dari link berbagi anyone-with-link (tanpa
 //     tautkan akun Drive). Saat tugas dibuat, akses link dicek ringan
-//     (metadata API key / Range kecil fallback, timeout wajar): link
+//     (Range kecil endpoint publik, timeout wajar): link
 //     privat/halaman peringatan ditolak dengan pesan jelas; kegagalan
 //     jaringan sementara tidak memblokir pembuatan tugas.
 //   - Duplikat (channel + file Drive sama) ditolak selama tugas lama
@@ -357,7 +357,7 @@ func taskStatusLabel(status string) (label, class string) {
 	case store.TaskThumbnail:
 		return "Memasang thumbnail", "badge-warn"
 	case store.TaskDone:
-		return "Selesai — terjadwal di YouTube", "badge-ok"
+		return "Selesai, terjadwal", "badge-ok"
 	case store.TaskFailed:
 		return "Gagal", "badge-danger"
 	case store.TaskCancelled:
@@ -438,12 +438,12 @@ func viewTaskDetail(task store.Task) *taskDetailView {
 		ScheduleTZ:   task.Timezone,
 	}
 	if task.MadeForKids {
-		detail.MadeForKidsLabel = "Ya — dibuat untuk anak-anak"
+		detail.MadeForKidsLabel = "Ya"
 	} else {
-		detail.MadeForKidsLabel = "Tidak — bukan untuk anak-anak"
+		detail.MadeForKidsLabel = "Tidak"
 	}
 	if task.ContainsSynthetic {
-		detail.SyntheticLabel = "Ya — mengandung konten sintetis/AI"
+		detail.SyntheticLabel = "Ya"
 	} else {
 		detail.SyntheticLabel = "Tidak"
 	}
@@ -831,11 +831,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request, user *
 // gangguan sesaat — worker yang akan menghadapinya saat upload.
 // Timeout total dibatasi agar form tidak menggantung lama.
 func (s *Server) probeDriveLinks(r *http.Request, in store.NewTask) (string, string) {
-	apiKey, err := s.tokens.DriveAPIKey(r.Context())
-	if err != nil {
-		return "", ""
-	}
-	drive := s.google.NewShareDownloader(apiKey)
+	drive := s.google.NewShareDownloader()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	probe := func(ref googleapi.ShareRef) string {

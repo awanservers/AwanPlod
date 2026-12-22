@@ -12,15 +12,69 @@
     });
   });
 
-  // Menu sidebar aktif mengikuti pathname: "/" hanya persis,
-  // lainnya awalan (mis. /tugas/123 menyalakan Tugas Baru).
-  document.querySelectorAll(".side-nav a[data-nav]").forEach(function (link) {
-    var prefix = link.getAttribute("data-nav");
+  // Menu aktif mengikuti pathname, tepat satu: prefix terpanjang
+  // yang cocok menang ("/" hanya persis, /tugas/123 menyalakan
+  // Tugas Baru). Berlaku sidebar panel dan nav halaman publik.
+  (function () {
     var path = window.location.pathname;
-    if (prefix === "/" ? path === "/" : path.indexOf(prefix) === 0) {
-      link.classList.add("active");
-      link.setAttribute("aria-current", "page");
+    var best = null;
+    document.querySelectorAll("a[data-nav]").forEach(function (link) {
+      var prefix = link.getAttribute("data-nav");
+      var cocok = prefix === "/" ? path === "/" : path === prefix || path.indexOf(prefix + "/") === 0;
+      if (cocok && (!best || prefix.length > best.getAttribute("data-nav").length)) {
+        best = link;
+      }
+    });
+    if (best) {
+      best.classList.add("active");
+      best.setAttribute("aria-current", "page");
     }
+  })();
+
+  // Toggle lihat kata sandi.
+  document.querySelectorAll("[data-password-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = btn.closest(".password-wrap").querySelector("input");
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Sembunyi" : "Lihat";
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      input.focus();
+    });
+  });
+
+  // Tombol salin (Redirect URI): clipboard API, fallback pilih teks.
+  document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = document.getElementById(btn.getAttribute("data-copy-target"));
+      if (!input) return;
+      function done() {
+        btn.textContent = "Tersalin";
+        window.setTimeout(function () { btn.textContent = "Salin"; }, 2000);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(input.value).then(done, function () {
+          input.select();
+          document.execCommand("copy");
+          done();
+        });
+      } else {
+        input.select();
+        document.execCommand("copy");
+        done();
+      }
+    });
+  });
+
+  // Penghitung karakter (judul video maks 100).
+  document.querySelectorAll("[data-char-count]").forEach(function (counter) {
+    var input = document.getElementById(counter.getAttribute("data-char-count"));
+    if (!input) return;
+    function update() {
+      counter.textContent = input.value.length + "/" + (input.maxLength > 0 ? input.maxLength : 100);
+    }
+    input.addEventListener("input", update);
+    update();
   });
 
   // Tab menu multi-pekerjaan: panel aktif dari hash #tab=..., panah
@@ -142,6 +196,12 @@
       if (bar) bar.style.width = task.progress_percent + "%";
       var wrap = row.querySelector('[data-field="progress-bar-wrap"]');
       if (wrap) wrap.setAttribute("aria-valuenow", task.progress_percent);
+      // Bar hanya dirender selagi 0-100; mulai/berhenti jalan butuh
+      // baris baru.
+      if ((task.progress_percent > 0 && task.progress_percent < 100) !== !!wrap) {
+        window.location.reload();
+        return;
+      }
       var error = row.querySelector('[data-field="error"]');
       if (error && task.error_message) error.textContent = task.error_message;
       // Error lama yang sudah dibersihkan server (mis. tugas diulangi)

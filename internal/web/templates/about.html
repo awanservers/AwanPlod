@@ -1,9 +1,10 @@
 {{template "head" .}}
 <article class="prose">
   <h1>Tentang AwanPlod</h1>
-  <p>AwanPlod adalah aplikasi mandiri (self-hosted) milik dan dijalankan oleh pemiliknya sendiri. Fungsinya menjembatani file video yang sudah tersimpan di Google Drive menuju YouTube sebagai unggahan terjadwal: video diunggah dalam keadaan privat dengan waktu tayang yang ditentukan, lalu tayang otomatis sesuai jadwal.</p>
-  <p>File video tidak disimpan utuh di server AwanPlod. Isi file dialirkan per potongan dari Google Drive ke YouTube, sehingga server hanya menampung potongan kecil di memori selama proses berjalan.</p>
-  <p>Akses panel dibatasi akun yang dibuat pemiliknya: satu akun terikat tepat satu channel YouTube. Channel ditautkan sekali melalui OAuth Google oleh pengguna akun itu sendiri, atau oleh admin untuk akun tujuan. File video/thumbnail diambil dari link berbagi Google Drive yang diberikan pengguna (file dibagikan sebagai siapa saja yang memiliki link); AwanPlod tidak menautkan dan tidak mengakses akun Google Drive siapa pun.</p>
-  <p>Baca juga <a href="/privacy">Kebijakan Privasi</a> dan <a href="/terms">Syarat Layanan</a>.</p>
+  <p>AwanPlod adalah aplikasi mandiri (self-hosted) yang dijalankan pemiliknya sendiri. Fungsinya: mengunggah video dari Google Drive ke YouTube sebagai unggahan terjadwal. Video masuk sebagai privat dengan waktu tayang yang ditentukan, lalu tayang otomatis sesuai jadwal.</p>
+  <h2>Cara kerja</h2>
+  <p>File video tidak disimpan utuh di server. Isinya dialirkan per potongan dari Google Drive ke YouTube, jadi server hanya menampung potongan kecil di memori selama proses berjalan.</p>
+  <h2>Akses</h2>
+  <p>Panel hanya untuk akun yang dibuat pemiliknya. Satu akun terikat tepat satu channel YouTube, ditautkan sekali melalui OAuth Google. File diambil dari link berbagi Google Drive yang diberikan pengguna (siapa saja yang memiliki link). AwanPlod tidak menautkan dan tidak mengakses akun Google Drive siapa pun.</p>
 </article>
 {{template "foot" .}}

@@ -11,7 +11,7 @@ import (
 // gagal nama tak dikenal); ActorUserID/ActorLabel adalah pelakunya
 // (pengguna sendiri, admin yang memasangkan channel, atau worker).
 // Message bahasa manusia satu baris; tidak boleh memuat secret,
-// token, atau API key.
+// token, atau secret lain.
 type ActivityEntry struct {
 	ID          int64
 	UserID      int64

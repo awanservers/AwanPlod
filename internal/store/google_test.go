@@ -84,28 +84,6 @@ func TestChannelUpsertDanStatus(t *testing.T) {
 	}
 }
 
-func TestAPIKeyDriveTersimpanTerenkripsi(t *testing.T) {
-	st := openTestStore(t)
-	ctx := context.Background()
-
-	if _, err := st.DriveAPIKeyEnc(ctx); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("API key kosong harus ErrNotFound, dapat %v", err)
-	}
-	if err := st.SaveDriveAPIKeyEnc(ctx, "v1.ciphertext-api-key"); err != nil {
-		t.Fatal(err)
-	}
-	enc, err := st.DriveAPIKeyEnc(ctx)
-	if err != nil || enc != "v1.ciphertext-api-key" {
-		t.Fatalf("API key tersimpan = %q, %v", enc, err)
-	}
-	if err := st.DeleteDriveAPIKey(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.DriveAPIKeyEnc(ctx); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("API key sesudah hapus harus ErrNotFound, dapat %v", err)
-	}
-}
-
 func TestOAuthStateSekaliPakai(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

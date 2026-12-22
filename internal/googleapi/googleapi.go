@@ -40,7 +40,6 @@ const (
 	DefaultTokenURL       = "https://oauth2.googleapis.com/token"
 	DefaultRevokeURL      = "https://oauth2.googleapis.com/revoke"
 	DefaultYouTubeBaseURL = "https://www.googleapis.com/youtube/v3"
-	DefaultDriveBaseURL   = "https://www.googleapis.com/drive/v3"
 	// DefaultUploadBaseURL adalah pangkal endpoint upload YouTube
 	// (videos.insert resumable + thumbnails.set).
 	DefaultUploadBaseURL = "https://www.googleapis.com/upload/youtube/v3"
@@ -58,10 +57,9 @@ type Client struct {
 	TokenURL       string
 	RevokeURL      string
 	YouTubeBaseURL string
-	DriveBaseURL   string
 	UploadBaseURL  string
 	// DriveUserContentURL adalah endpoint unduhan publik link
-	// berbagi (fallback tanpa API key); kosong berarti bawaan Google.
+	// berbagi; kosong berarti bawaan Google.
 	DriveUserContentURL string
 }
 
@@ -98,13 +96,6 @@ func (c *Client) youtubeBaseURL() string {
 		return strings.TrimSuffix(c.YouTubeBaseURL, "/")
 	}
 	return DefaultYouTubeBaseURL
-}
-
-func (c *Client) driveBaseURL() string {
-	if c != nil && c.DriveBaseURL != "" {
-		return strings.TrimSuffix(c.DriveBaseURL, "/")
-	}
-	return DefaultDriveBaseURL
 }
 
 func (c *Client) uploadBaseURL() string {

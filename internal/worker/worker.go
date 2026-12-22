@@ -1,6 +1,6 @@
 // Package worker adalah worker antrean tunggal AwanPlod: memompa file
-// video dari link berbagi Google Drive (anyone-with-link, API key
-// atau fallback usercontent) ke sesi resumable YouTube per chunk tanpa
+// video dari link berbagi Google Drive (anyone-with-link, endpoint
+// publik usercontent) ke sesi resumable YouTube per chunk tanpa
 // menyimpan file utuh di disk maupun memori (satu buffer chunk,
 // bawaan 8 MiB), lalu memasang thumbnail dan menyinkronkan jadwal.
 //
@@ -20,11 +20,8 @@ package worker
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"log"
 	"strings"
 	"sync"
@@ -379,11 +376,15 @@ func (w *Worker) classifyMsg(ctx context.Context, task store.Task, link linkKind
 		w.markLinkNeedsRelink(ctx, task, link, err)
 		_, message := googleauth.StatusFromError(err)
 		return attentionf("%s Sesudah ditautkan ulang, ulangi tugas ini.", message)
-	case googleapi.IsLinkInaccessible(err),
-		googleapi.CodeOf(err) == googleapi.CodeDownloadQuota:
-		// Link belum anyone-with-link / halaman peringatan / kuota
-		// unduhan Drive: manusia yang harus memperbaiki, bukan retry.
+	case googleapi.IsLinkInaccessible(err):
+		// Link belum anyone-with-link / halaman peringatan: manusia
+		// yang harus memperbaiki, bukan retry.
 		return attentionf("%s", err.Error())
+	case googleapi.CodeOf(err) == googleapi.CodeDownloadQuota:
+		// Kuota unduhan Drive (429) bersifat sementara: coba lagi
+		// otomatis, menghormati Retry-After bila Google mengirimnya.
+		return &taskError{kind: outcomeRetry, msg: err.Error(),
+			retryAfter: googleapi.RetryAfterOf(err)}
 	case googleapi.IsQuotaExceeded(err):
 		return attentionf("%s", err.Error())
 	case code == "invalid_client", code == "unauthorized_client":
@@ -443,7 +444,7 @@ type tokenSource struct {
 // memaksa refresh (sesudah 401). Refresh selalu lewat googleauth dan
 // membaca baris channel terbaru (token rotasi tersimpan di sana).
 // File Drive tidak butuh access token: link berbagi diunduh lewat
-// googleapi.ShareDownloader (API key / fallback usercontent).
+// googleapi.ShareDownloader (endpoint publik usercontent).
 func (t *tokenSource) get(ctx context.Context, force bool) (string, error) {
 	if !force && t.token != "" && t.worker.now().Sub(t.fetchedAt) < t.worker.opts.TokenMaxAge {
 		return t.token, nil
@@ -558,14 +559,7 @@ func (w *Worker) process(ctx context.Context, task store.Task) *taskError {
 		return attentionf("Channel tugas ini sudah diputuskan dari AwanPlod. Tautkan ulang channel yang sama dari halaman Channel; tugas ini tersambung kembali lalu bisa diulangi.")
 	}
 	channelSrc := &tokenSource{worker: w, task: task, link: linkChannel}
-	// Downloader link berbagi per tugas: API key dibaca segar dari
-	// Pengaturan (admin bisa memperbaikinya antar tugas), dan status
-	// "API key ditolak" tidak menular ke tugas berikutnya.
-	apiKey, err := w.tokens.DriveAPIKey(ctx)
-	if err != nil {
-		return retryf("Database AwanPlod bermasalah sementara. Mencoba lagi otomatis.")
-	}
-	drive := w.google.NewShareDownloader(apiKey)
+	drive := w.google.NewShareDownloader()
 
 	if task.YouTubeVideoID == "" {
 		for restart := 0; ; restart++ {
@@ -640,7 +634,7 @@ func (w *Worker) uploadVideo(ctx context.Context, task store.Task, channelSrc *t
 		return terr
 	}
 
-	// Metadata file link berbagi dulu: ukuran/MIME/md5/izin unduh.
+	// Metadata file link berbagi dulu: ukuran/MIME.
 	videoRef := googleapi.ShareRef{ID: task.DriveVideoFileID, ResourceKey: task.DriveVideoResourceKey}
 	meta, err := driveCall(w, ctx, func(callCtx context.Context) (googleapi.DriveFile, error) {
 		return drive.Metadata(callCtx, videoRef)
@@ -653,12 +647,9 @@ func (w *Worker) uploadVideo(ctx context.Context, task store.Task, channelSrc *t
 		return terr
 	}
 
-	// File berubah sejak sesi dibuat (ukuran/md5 beda): byte lama di
+	// File berubah sejak sesi dibuat (ukuran beda): byte lama di
 	// sesi tidak lagi cocok, mulai sesi baru dari awal.
-	if sessionURI != "" && task.DriveSize > 0 &&
-		(task.DriveSize != meta.Size ||
-			(task.DriveMD5 != "" && meta.MD5Checksum != "" &&
-				!strings.EqualFold(task.DriveMD5, meta.MD5Checksum))) {
+	if sessionURI != "" && task.DriveSize > 0 && task.DriveSize != meta.Size {
 		if err := w.store.ClearUploadSession(ctx, task.ID); err != nil {
 			return w.classify(ctx, task, linkNone, err)
 		}
@@ -675,7 +666,7 @@ func (w *Worker) uploadVideo(ctx context.Context, task store.Task, channelSrc *t
 		sessionURI = ""
 		offset = 0
 	}
-	if err := w.store.SaveDriveMetadata(ctx, task.ID, meta.Size, meta.MimeType, meta.MD5Checksum); err != nil {
+	if err := w.store.SaveDriveMetadata(ctx, task.ID, meta.Size, meta.MimeType); err != nil {
 		return w.classify(ctx, task, linkNone, err)
 	}
 	if err := w.store.SaveUploadProgress(ctx, task.ID, store.TaskUploading, offset, meta.Size, false); err != nil {
@@ -701,7 +692,7 @@ func (w *Worker) uploadVideo(ctx context.Context, task store.Task, channelSrc *t
 			// dicegah di hulu lagi. finalize menyinkronkan jadwal
 			// secepatnya dan memperingatkan jujur bila jadwal lama
 			// sudah lewat sebelum sinkron.
-			return w.recordVideo(ctx, task, progress.VideoID, nil, "")
+			return w.recordVideo(ctx, task, progress.VideoID)
 		}
 		if progress.Offset > meta.Size {
 			_ = w.store.ClearUploadSession(ctx, task.ID)
@@ -792,15 +783,6 @@ func validateVideoMetadata(meta googleapi.DriveFile) *taskError {
 // Satu buffer chunk dipakai ulang; tidak ada file utuh di disk/memori.
 func (w *Worker) pumpChunks(ctx context.Context, task store.Task, channelSrc *tokenSource, drive *googleapi.ShareDownloader, meta googleapi.DriveFile, sessionURI string, offset int64) *taskError {
 	buf := make([]byte, w.opts.ChunkSize)
-	// Hash md5 hanya sah bila seluruh byte terkonfirmasi diterima
-	// Google dalam jalan ini mulai dari 0: hash dihitung dari potongan
-	// yang diakui (ack) tiap chunk, jadi kirim ulang tidak dobel.
-	// Resume dari offset >0 membuat hash parsial; verifikasi dilewati
-	// dan dicatat di log, bukan diklaim.
-	var hasher hash.Hash
-	if offset == 0 && meta.MD5Checksum != "" {
-		hasher = md5.New()
-	}
 	failures := 0
 
 	for offset < meta.Size {
@@ -873,27 +855,14 @@ func (w *Worker) pumpChunks(ctx context.Context, task store.Task, channelSrc *to
 
 		if putErr == nil {
 			if progress.Done {
-				if hasher != nil {
-					hasher.Write(chunk)
-				}
-				return w.recordVideo(ctx, task, progress.VideoID, hasher, meta.MD5Checksum)
+				return w.recordVideo(ctx, task, progress.VideoID)
 			}
 			ack := progress.Offset
 			if ack > meta.Size {
 				ack = meta.Size
 			}
-			if ack > offset+n {
-				// Google mengakui lebih dari yang dikirim jalan ini:
-				// hash tidak lagi bisa dipercaya, offset mengikuti Google.
-				hasher = nil
-			} else if ack > offset {
-				if hasher != nil {
-					hasher.Write(chunk[:ack-offset])
-				}
-			}
 			if ack <= offset {
 				// Tidak ada kemajuan: jangan berputar selamanya.
-				hasher = nil
 				if ack < offset {
 					offset = ack
 					_ = w.store.SaveUploadProgress(ctx, task.ID, store.TaskUploading, offset, meta.Size, false)
@@ -969,21 +938,13 @@ func (w *Worker) pumpChunks(ctx context.Context, task store.Task, channelSrc *to
 			return terr
 		}
 		if progress.Done {
-			if hasher != nil {
-				hasher.Write(chunk)
-			}
-			return w.recordVideo(ctx, task, progress.VideoID, hasher, meta.MD5Checksum)
+			return w.recordVideo(ctx, task, progress.VideoID)
 		}
 		ack := progress.Offset
 		if ack > meta.Size {
 			ack = meta.Size
 		}
 		if ack > offset {
-			if hasher != nil && ack-offset <= n {
-				hasher.Write(chunk[:ack-offset])
-			} else {
-				hasher = nil
-			}
 			offset = ack
 			failures = 0
 			if err := w.store.SaveUploadProgress(ctx, task.ID, store.TaskUploading, offset, meta.Size, true); err != nil {
@@ -992,7 +953,6 @@ func (w *Worker) pumpChunks(ctx context.Context, task store.Task, channelSrc *to
 			continue
 		}
 		if ack < offset {
-			hasher = nil
 			offset = ack
 			_ = w.store.SaveUploadProgress(ctx, task.ID, store.TaskUploading, offset, meta.Size, false)
 		}
@@ -1020,7 +980,7 @@ func (w *Worker) pumpChunks(ctx context.Context, task store.Task, channelSrc *to
 		return w.classify(ctx, task, linkChannel, err)
 	}
 	if progress.Done {
-		return w.recordVideo(ctx, task, progress.VideoID, hasher, meta.MD5Checksum)
+		return w.recordVideo(ctx, task, progress.VideoID)
 	}
 	return retryf("Semua byte sudah terkirim tetapi Google belum menyelesaikan upload. Mencoba lagi otomatis untuk mengambil hasil akhirnya.")
 }
@@ -1097,24 +1057,13 @@ func (w *Worker) checkStillOurs(ctx context.Context, taskID int64) *taskError {
 
 // recordVideo menyimpan youtube_video_id + link Studio segera sesudah
 // Google menyelesaikan upload, sebelum thumbnail/sinkron jadwal.
-// Verifikasi md5 hanya bila hash jalan ini utuh dari byte 0; selain
-// itu dilewati dan dicatat jujur di log.
-func (w *Worker) recordVideo(ctx context.Context, task store.Task, videoID string, hasher hash.Hash, driveMD5 string) *taskError {
+func (w *Worker) recordVideo(ctx context.Context, task store.Task, videoID string) *taskError {
 	studioURL := "https://studio.youtube.com/video/" + videoID + "/edit"
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	err := w.store.RecordTaskYouTubeVideo(recordCtx, task.ID, videoID, studioURL)
 	cancel()
 	if err != nil {
 		return retryf("Video sudah terupload ke YouTube tetapi AwanPlod gagal mencatatnya. Periksa YouTube Studio; jangan buat tugas baru untuk file ini.")
-	}
-	if hasher != nil && driveMD5 != "" {
-		sum := hex.EncodeToString(hasher.Sum(nil))
-		if !strings.EqualFold(sum, driveMD5) {
-			return attentionf("Video sudah terupload (ID %s) tetapi hash md5 hasil streaming tidak cocok dengan md5 file Drive. Periksa video ini di YouTube Studio sebelum jadwal tayangnya; hapus dan buat tugas baru bila isinya rusak.", videoID)
-		}
-		w.opts.Logger.Printf("worker: tugas %d md5 cocok dengan file Drive", task.ID)
-	} else if driveMD5 != "" {
-		w.opts.Logger.Printf("worker: tugas %d verifikasi md5 dilewati (upload dilanjutkan dari offset, hash parsial)", task.ID)
 	}
 	return nil
 }

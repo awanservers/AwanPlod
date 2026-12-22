@@ -129,7 +129,6 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 		TokenURL:            srv.URL + "/token",
 		RevokeURL:           srv.URL + "/revoke",
 		YouTubeBaseURL:      srv.URL + "/youtube",
-		DriveBaseURL:        srv.URL + "/drive",
 		DriveUserContentURL: srv.URL + "/usercontent/download",
 	}
 }
@@ -357,11 +356,11 @@ func TestTautkanChannelSukses(t *testing.T) {
 	}
 }
 
-// Menu/route tautkan Drive sudah dihapus tuntas: route lama 404
-// (bukan disembunyikan), nav tidak memuat Drive, dan API key Drive di
-// Pengaturan tersimpan terenkripsi, tidak tampil balik, bisa dihapus.
-func TestRouteDriveLama404DanAPIKeyPengaturan(t *testing.T) {
-	st, handler, _ := newGoogleTestServer(t, web.Options{})
+// Menu/route tautkan Drive dan API key Drive sudah dihapus tuntas:
+// route lama 404 (bukan disembunyikan), nav tidak memuat Drive, dan
+// Pengaturan tidak memuat tab/form API Key.
+func TestRouteDriveLama404DanTanpaAPIKeyPengaturan(t *testing.T) {
+	_, handler, _ := newGoogleTestServer(t, web.Options{})
 	admin := adminClient(t, handler)
 	mustSaveCredentials(t, admin)
 
@@ -382,51 +381,17 @@ func TestRouteDriveLama404DanAPIKeyPengaturan(t *testing.T) {
 		t.Errorf("POST /drive/tautkan = %d, mau 404", resp.StatusCode)
 	}
 
-	// Simpan API key: terenkripsi di DB, tidak tampil di HTML.
-	const apiKey = "AIzaSy-api-key-rahasia-123"
+	// Route API key lama 404 walau CSRF sah, dan Pengaturan tidak
+	// memuat tab/form API Key lagi.
 	_, body = admin.do(http.MethodGet, "/pengaturan", nil)
 	resp, _ = admin.do(http.MethodPost, "/pengaturan/api-key", url.Values{
-		"csrf_token":    {csrfFrom(t, body)},
-		"drive_api_key": {apiKey},
+		"csrf_token": {csrfFrom(t, body)},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("simpan API key = %d, mau 303", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("POST /pengaturan/api-key = %d, mau 404", resp.StatusCode)
 	}
-	enc, err := st.DriveAPIKeyEnc(context.Background())
-	if err != nil || enc == apiKey || strings.Contains(enc, apiKey) {
-		t.Fatalf("API key tersimpan = %q, %v; mau ciphertext", enc, err)
-	}
-	box := secretbox.New([]byte(testSecret))
-	plain, err := box.Decrypt(secretbox.ContextDriveAPIKey, enc)
-	if err != nil || plain != apiKey {
-		t.Errorf("dekripsi API key = %q, %v", plain, err)
-	}
-	_, body = admin.do(http.MethodGet, "/pengaturan", nil)
-	if strings.Contains(body, apiKey) {
-		t.Error("API key tampil balik di HTML Pengaturan")
-	}
-	if !strings.Contains(body, "API Key Google Drive") {
-		t.Error("halaman Pengaturan tidak memuat form API key Drive")
-	}
-	// Field kosong mempertahankan; action=hapus menghapus.
-	resp, _ = admin.do(http.MethodPost, "/pengaturan/api-key", url.Values{
-		"csrf_token": {csrfFrom(t, body)}, "drive_api_key": {""},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("API key kosong (pertahankan) = %d, mau 303", resp.StatusCode)
-	}
-	if _, err := st.DriveAPIKeyEnc(context.Background()); err != nil {
-		t.Errorf("API key hilang sesudah simpan kosong: %v", err)
-	}
-	_, body = admin.do(http.MethodGet, "/pengaturan", nil)
-	resp, _ = admin.do(http.MethodPost, "/pengaturan/api-key", url.Values{
-		"csrf_token": {csrfFrom(t, body)}, "action": {"hapus"},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("hapus API key = %d, mau 303", resp.StatusCode)
-	}
-	if _, err := st.DriveAPIKeyEnc(context.Background()); err == nil {
-		t.Error("API key masih ada sesudah dihapus")
+	if strings.Contains(body, "API Key") || strings.Contains(body, "api-key") {
+		t.Error("halaman Pengaturan masih memuat API Key")
 	}
 }
 
@@ -737,7 +702,7 @@ func TestPenggunaTidakBisaPengaturanPenggunaDanPutus(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		"/pengaturan/kredensial", "/pengaturan/api-key", "/pengguna",
+		"/pengaturan/kredensial", "/pengguna",
 		fmt.Sprintf("/channel/%d/putus", channels[0].ID),
 	} {
 		resp, _ := operator.do(http.MethodPost, path, url.Values{"csrf_token": {csrf}})

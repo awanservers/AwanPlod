@@ -3,7 +3,7 @@ package googleapi
 // Klien streaming Drive → YouTube untuk worker (Task 4):
 //
 //   - metadata + unduh rentang byte file Drive link berbagi ada di
-//     drive_share.go (API key / fallback usercontent),
+//     drive_share.go (endpoint publik usercontent),
 //   - sesi resumable videos.insert (private + publishAt,
 //     notifySubscribers=false) lalu PUT per chunk,
 //   - tanya offset sesi sesudah putus (PUT kosong Content-Range */size),

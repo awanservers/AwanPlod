@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -29,23 +31,23 @@ const oauthStateTTL = 10 * time.Minute
 // Teks bebas dari URL tidak pernah ditampilkan, jadi tautan kiriman
 // orang lain tidak bisa menanam pesan palsu di panel.
 var flashMessages = map[string]string{
-	"kredensial-tersimpan": "Kredensial OAuth Google tersimpan.",
-	"channel-terhubung":    "Channel YouTube berhasil ditautkan.",
-	"channel-putus":        "Channel diputuskan. Token lokalnya sudah dihapus.",
-	"cek-selesai":          "Pemeriksaan koneksi selesai. Lihat status terbaru di daftar.",
-	"kredensial-belum":     "Isi dulu Client ID/Secret Google di halaman ini sebelum menautkan channel.",
-	"tugas-dibuat":         "Tugas dibuat dan masuk antrean. Video akan diupload sebagai private lalu tayang otomatis sesuai jadwal.",
-	"tugas-dibatalkan":     "Tugas dibatalkan.",
-	"tugas-diulangi":       "Tugas kembali masuk antrean.",
-	"jadwal-diubah":        "Jadwal tayang diubah.",
-	"akun-dibuat":          "Akun dibuat. Pengguna bisa masuk, menautkan channel-nya, dan membuat tugas untuk channel itu.",
-	"akun-dihapus":         "Akun dihapus. Riwayat tugasnya tetap tersimpan; channel-nya menjadi belum terikat (admin saja).",
-	"sandi-direset":        "Kata sandi akun direset. Semua sesi akun itu sudah dicabut.",
-	"akun-dinonaktifkan":   "Akun dinonaktifkan. Sesinya dicabut dan tugas antre miliknya ditahan.",
-	"akun-diaktifkan":      "Akun diaktifkan lagi. Tugas yang ditahan karena nonaktif kembali antre bila jadwalnya masih layak.",
-	"sandi-diganti":        "Kata sandi Anda diganti. Sesi lama di perangkat lain sudah dicabut.",
-	"api-key-tersimpan":    "API key Google Drive tersimpan. Unduhan link berbagi memakai jalur Drive API.",
-	"api-key-dihapus":      "API key Google Drive dihapus. Unduhan link berbagi memakai jalur publik (usercontent).",
+	"kredensial-tersimpan":      "Kredensial OAuth Google tersimpan.",
+	"kredensial-json-tersimpan": "Kredensial OAuth Google tersimpan dari file JSON.",
+	"kredensial-json-redirect":  "Kredensial OAuth Google tersimpan dari file JSON, tetapi ada peringatan Redirect URI di tab Kredensial OAuth.",
+	"channel-terhubung":         "Channel YouTube berhasil ditautkan.",
+	"channel-putus":             "Channel diputuskan. Token lokalnya sudah dihapus.",
+	"cek-selesai":               "Pemeriksaan koneksi selesai. Lihat status terbaru di daftar.",
+	"kredensial-belum":          "Isi dulu Client ID/Secret Google di Pengaturan sebelum menautkan channel.",
+	"tugas-dibuat":              "Tugas dibuat dan masuk antrean. Video akan diupload sebagai private lalu tayang otomatis sesuai jadwal.",
+	"tugas-dibatalkan":          "Tugas dibatalkan.",
+	"tugas-diulangi":            "Tugas kembali masuk antrean.",
+	"jadwal-diubah":             "Jadwal tayang diubah.",
+	"akun-dibuat":               "Akun dibuat. Pengguna bisa masuk, menautkan channel-nya, dan membuat tugas untuk channel itu.",
+	"akun-dihapus":              "Akun dihapus. Riwayat tugasnya tetap tersimpan; channel-nya menjadi belum terikat (admin saja).",
+	"sandi-direset":             "Kata sandi akun direset. Semua sesi akun itu sudah dicabut.",
+	"akun-dinonaktifkan":        "Akun dinonaktifkan. Sesinya dicabut dan tugas antre miliknya ditahan.",
+	"akun-diaktifkan":           "Akun diaktifkan lagi. Tugas yang ditahan karena nonaktif kembali antre bila jadwalnya masih layak.",
+	"sandi-diganti":             "Kata sandi Anda diganti. Sesi lama di perangkat lain sudah dicabut.",
 }
 
 func flashNotice(r *http.Request) string {
@@ -160,10 +162,12 @@ func (s *Server) settingsData(r *http.Request, user *store.User) (pageData, erro
 	} else {
 		data.Notice = flashNotice(r)
 	}
-	if _, err := s.store.DriveAPIKeyEnc(r.Context()); err == nil {
-		data.DriveAPIKeySet = true
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return data, err
+	if r.URL.Query().Get("flash") == "kredensial-json-redirect" {
+		// Teks tetap + Redirect URI AwanPlod sendiri (bukan teks
+		// bebas dari URL/file), jadi aman ditampilkan.
+		data.OAuthWarning = "Peringatan: daftar Authorized redirect URIs pada OAuth Client di file JSON itu belum memuat Redirect URI AwanPlod. " +
+			"Tambahkan nilai ini persis di Google Cloud (Clients > OAuth Client > Authorized redirect URIs), kalau tidak penautan channel akan ditolak Google dengan redirect_uri_mismatch: " +
+			data.RedirectURI
 	}
 	creds, err := s.store.GoogleCredentials(r.Context())
 	if errors.Is(err, store.ErrNotFound) {
@@ -175,61 +179,6 @@ func (s *Server) settingsData(r *http.Request, user *store.User) (pageData, erro
 	data.CredentialsSet = true
 	data.ClientID = creds.ClientID
 	return data, nil
-}
-
-// handleSaveDriveAPIKey menyimpan/menghapus API key Google Drive
-// (jalur utama unduhan link berbagi). Nilai tersimpan terenkripsi
-// AES-256-GCM, tidak pernah ditampilkan balik, tidak masuk log.
-// Field kosong tanpa tombol hapus berarti pertahankan yang tersimpan.
-func (s *Server) handleSaveDriveAPIKey(w http.ResponseWriter, r *http.Request, user *store.User) {
-	ctx := r.Context()
-	if r.PostFormValue("action") == "hapus" {
-		if err := s.store.DeleteDriveAPIKey(ctx); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		s.logActivity(ctx, user.ID, user, "api_key_dihapus",
-			"API key Google Drive dihapus dari Pengaturan.", 0, 0)
-		redirectFlash(w, r, "/pengaturan", "api-key-dihapus")
-		return
-	}
-	apiKey := strings.TrimSpace(r.PostFormValue("drive_api_key"))
-	fail := func(msg string) {
-		data, err := s.settingsData(r, user)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		data.Error = msg
-		s.render(w, r, http.StatusBadRequest, "settings.html", data)
-	}
-	if apiKey == "" {
-		if _, err := s.store.DriveAPIKeyEnc(ctx); errors.Is(err, store.ErrNotFound) {
-			fail("API key Google Drive wajib diisi, atau biarkan kosong bila memang mau memakai jalur publik tanpa API key.")
-			return
-		} else if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		redirectFlash(w, r, "/pengaturan", "api-key-tersimpan")
-		return
-	}
-	if strings.ContainsAny(apiKey, " \t\r\n") || len(apiKey) > 512 {
-		fail("API key Google Drive tidak boleh mengandung spasi.")
-		return
-	}
-	enc, err := s.box.Encrypt(secretbox.ContextDriveAPIKey, apiKey)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if err := s.store.SaveDriveAPIKeyEnc(ctx, enc); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.logActivity(ctx, user.ID, user, "api_key_tersimpan",
-		"API key Google Drive disimpan di Pengaturan.", 0, 0)
-	redirectFlash(w, r, "/pengaturan", "api-key-tersimpan")
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, user *store.User) {
@@ -266,45 +215,162 @@ func (s *Server) handleSaveCredentials(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 
-	existing, err := s.store.GoogleCredentials(ctx)
-	hasExisting := err == nil
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := s.storeGoogleCredentials(ctx, user, clientID, clientSecret,
+		"Kredensial OAuth Google disimpan di Pengaturan."); err != nil {
+		if errors.Is(err, errClientSecretRequired) {
+			fail("Client Secret wajib diisi.")
+			return
+		}
 		s.serverError(w, r, err)
 		return
 	}
+	redirectFlash(w, r, "/pengaturan", "kredensial-tersimpan")
+}
 
-	// Secret kosong saat edit = pertahankan yang tersimpan.
+// errClientSecretRequired: secret kosong dan belum ada yang tersimpan.
+var errClientSecretRequired = errors.New("client secret wajib diisi")
+
+// storeGoogleCredentials adalah jalur simpan kredensial OAuth yang
+// sama untuk form tempel manual dan upload file JSON: secret
+// terenkripsi AES-256-GCM, tidak tampil balik, log aktivitas tanpa
+// nilai kredensial. Secret kosong = pertahankan yang tersimpan.
+// Mengganti Client ID menandai semua channel perlu tautkan ulang.
+func (s *Server) storeGoogleCredentials(ctx context.Context, user *store.User, clientID, clientSecret, logMessage string) error {
+	existing, err := s.store.GoogleCredentials(ctx)
+	hasExisting := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	secretEnc := ""
 	if clientSecret != "" {
 		secretEnc, err = s.box.Encrypt(secretbox.ContextGoogleClientSecret, clientSecret)
 		if err != nil {
-			s.serverError(w, r, err)
-			return
+			return err
 		}
 	} else if hasExisting {
 		secretEnc = existing.ClientSecretEnc
 	} else {
-		fail("Client Secret wajib diisi.")
-		return
+		return errClientSecretRequired
 	}
-
 	clientIDChanged := hasExisting && existing.ClientID != clientID
 	if err := s.store.SaveGoogleCredentials(ctx, clientID, secretEnc); err != nil {
-		s.serverError(w, r, err)
-		return
+		return err
 	}
 	if clientIDChanged {
 		// Refresh token lama diterbitkan untuk client lain: tandai
 		// semua tautan perlu ditautkan ulang agar statusnya jujur.
 		if err := s.store.MarkAllGoogleNeedsRelink(ctx,
 			"Client ID Google diganti. Tautkan ulang akun ini."); err != nil {
+			return err
+		}
+	}
+	s.logActivity(ctx, user.ID, user, "kredensial_tersimpan", logMessage, 0, 0)
+	return nil
+}
+
+// maxClientSecretJSONBytes membatasi file client_secret JSON yang
+// diupload. File asli Google hanya beberapa ratus byte.
+const maxClientSecretJSONBytes = 64 << 10
+
+// parseClientSecretJSON membaca file client_secret_*.json unduhan
+// Google Cloud. Hanya tipe Web application (kunci "web") yang
+// diterima: AwanPlod butuh Redirect URI web untuk callback OAuth,
+// client tipe Desktop ("installed") tidak punya itu dan ditolak.
+// Pesan error bahasa manusia, tanpa menggemakan isi file.
+func parseClientSecretJSON(data []byte) (clientID, clientSecret string, redirectURIs []string, errMsg string) {
+	var doc struct {
+		Web *struct {
+			ClientID     string   `json:"client_id"`
+			ClientSecret string   `json:"client_secret"`
+			RedirectURIs []string `json:"redirect_uris"`
+		} `json:"web"`
+		Installed json.RawMessage `json:"installed"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return "", "", nil, "File itu bukan JSON yang valid. Upload file client_secret_....json yang diunduh dari Google Cloud saat membuat OAuth Client, jangan diubah isinya."
+	}
+	if doc.Web == nil {
+		if doc.Installed != nil {
+			return "", "", nil, "File JSON itu untuk OAuth Client tipe Desktop app (installed). AwanPlod butuh tipe Web application karena penautan channel memakai Redirect URI web. Buat OAuth Client baru jenis Web application di Google Cloud, lalu upload file JSON-nya."
+		}
+		return "", "", nil, "File JSON itu bukan file client_secret Google (tidak ada bagian web). Upload file yang diunduh dari Google Cloud saat membuat OAuth Client jenis Web application."
+	}
+	clientID = strings.TrimSpace(doc.Web.ClientID)
+	clientSecret = strings.TrimSpace(doc.Web.ClientSecret)
+	if clientID == "" {
+		return "", "", nil, "File JSON itu tidak memuat client_id. Unduh ulang file client_secret dari Google Cloud lalu upload lagi."
+	}
+	if !strings.HasSuffix(clientID, ".apps.googleusercontent.com") || strings.ContainsAny(clientID, " \t\r\n") || len(clientID) > 512 {
+		return "", "", nil, "client_id di file JSON itu tidak berbentuk Client ID Google (harus berakhiran .apps.googleusercontent.com). Pastikan file-nya client_secret OAuth Client dari Google Cloud."
+	}
+	if clientSecret == "" {
+		return "", "", nil, "File JSON itu tidak memuat client_secret. Unduh ulang file client_secret dari Google Cloud (secret hanya tampil sekali saat client dibuat) lalu upload lagi, atau tempel manual di form di atas."
+	}
+	if strings.ContainsAny(clientSecret, " \t\r\n") || len(clientSecret) > 512 {
+		return "", "", nil, "client_secret di file JSON itu tidak valid. Unduh ulang file client_secret dari Google Cloud lalu upload lagi."
+	}
+	return clientID, clientSecret, doc.Web.RedirectURIs, ""
+}
+
+// handleUploadCredentialsJSON menerima upload file client_secret
+// JSON Google (admin saja, CSRF middleware). File dibaca dari
+// memori, tidak disimpan ke disk; kredensial disimpan lewat jalur
+// yang sama dengan form tempel manual.
+func (s *Server) handleUploadCredentialsJSON(w http.ResponseWriter, r *http.Request, user *store.User) {
+	ctx := r.Context()
+	fail := func(msg string) {
+		data, err := s.settingsData(r, user)
+		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+		data.OAuthError = msg
+		s.render(w, r, http.StatusBadRequest, "settings.html", data)
 	}
-	s.logActivity(ctx, user.ID, user, "kredensial_tersimpan",
-		"Kredensial OAuth Google disimpan di Pengaturan.", 0, 0)
-	redirectFlash(w, r, "/pengaturan", "kredensial-tersimpan")
+	file, header, err := r.FormFile("client_secret_json")
+	if err != nil {
+		fail("Pilih dulu file client_secret_....json dari Google Cloud, lalu klik Upload File JSON.")
+		return
+	}
+	defer file.Close()
+	if header.Size > maxClientSecretJSONBytes {
+		fail("File JSON terlalu besar (maksimal 64 KB). File client_secret dari Google Cloud hanya beberapa ratus byte; pastikan file yang dipilih benar.")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxClientSecretJSONBytes+1))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if len(data) > maxClientSecretJSONBytes {
+		fail("File JSON terlalu besar (maksimal 64 KB). File client_secret dari Google Cloud hanya beberapa ratus byte; pastikan file yang dipilih benar.")
+		return
+	}
+	clientID, clientSecret, redirectURIs, errMsg := parseClientSecretJSON(data)
+	if errMsg != "" {
+		fail(errMsg)
+		return
+	}
+	if err := s.storeGoogleCredentials(ctx, user, clientID, clientSecret,
+		"Kredensial OAuth Google diperbarui via file JSON di Pengaturan."); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	// Redirect URI belum terdaftar bukan alasan menolak simpan
+	// (admin bisa menambahkannya di Google Cloud sesudah ini),
+	// tapi wajib diperingatkan mencolok, jangan diam.
+	redirectOK := false
+	for _, uri := range redirectURIs {
+		if strings.TrimSpace(uri) == s.redirectURI(r) {
+			redirectOK = true
+			break
+		}
+	}
+	code := "kredensial-json-tersimpan"
+	if !redirectOK {
+		code = "kredensial-json-redirect"
+	}
+	http.Redirect(w, r, "/pengaturan?flash="+code+"#tab=oauth", http.StatusSeeOther)
 }
 
 // --- Daftar channel ---

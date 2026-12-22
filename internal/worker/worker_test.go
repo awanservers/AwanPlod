@@ -95,13 +95,10 @@ func TestStreamingUtuhPrivateTerjadwal(t *testing.T) {
 	}
 	// Log + pesan error tidak memuat URI sesi/token/secret.
 	logText := env.logBuf.String()
-	for _, secret := range []string{"SESI-RAHASIA", "refresh-channel", "api-key-mock", "client-secret-mock", "access-"} {
+	for _, secret := range []string{"SESI-RAHASIA", "refresh-channel", "client-secret-mock", "access-"} {
 		if strings.Contains(logText, secret) || strings.Contains(got.ErrorMessage, secret) {
 			t.Errorf("rahasia %q bocor ke log/pesan", secret)
 		}
-	}
-	if !strings.Contains(logText, "md5 cocok") {
-		t.Errorf("verifikasi md5 utuh harus tercatat, log: %s", logText)
 	}
 }
 
@@ -230,9 +227,6 @@ func TestRestartResumeDariSesiDanOffsetPersisten(t *testing.T) {
 	if !bytes.Equal(env.mock.sessions["SESI-RAHASIA-1"].data, video) {
 		t.Error("isi akhir tidak utuh")
 	}
-	if !strings.Contains(env.logBuf.String(), "verifikasi md5 dilewati") {
-		t.Errorf("resume harus mencatat md5 dilewati, log: %s", env.logBuf.String())
-	}
 }
 
 func TestSesiKedaluwarsa404MulaiBaru(t *testing.T) {
@@ -251,7 +245,7 @@ func TestSesiKedaluwarsa404MulaiBaru(t *testing.T) {
 	if err := env.st.SaveUploadSession(ctx, task.ID, enc, publishAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.st.SaveDriveMetadata(ctx, task.ID, int64(len(video)), "video/mp4", env.mock.md5Hex()); err != nil {
+	if err := env.st.SaveDriveMetadata(ctx, task.ID, int64(len(video)), "video/mp4"); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.st.SaveUploadProgress(ctx, task.ID, store.TaskUploading, 32, int64(len(video)), true); err != nil {
@@ -560,77 +554,35 @@ func TestRetryBackoffLaluSuksesDanHabis(t *testing.T) {
 	}
 }
 
-func TestMD5TidakCocokPerluPerhatian(t *testing.T) {
-	env := newWorkerEnv(t, patternVideo(50))
-	env.mock.videoMD5 = "00000000000000000000000000000000"
-	task := env.makeTask(env.now.Add(2*time.Hour), false)
-	env.process()
-	got := env.task(task.ID)
-	if got.Status != store.TaskNeedsAttention || got.YouTubeVideoID == "" ||
-		!strings.Contains(got.ErrorMessage, "md5") {
-		t.Fatalf("md5 tidak cocok: %+v", got)
-	}
-}
-
-// API key ditolak 401 di tengah streaming: chunk yang sama diambil
-// lewat fallback usercontent pada offset yang sama, upload selesai,
-// dan API key tidak bocor ke log/pesan error.
-func TestAPIKey401DiTengahFallbackLaluSelesai(t *testing.T) {
-	env := newWorkerEnv(t, patternVideo(50))
-	task := env.makeTask(env.now.Add(2*time.Hour), false)
-	unauthorized := true
-	env.mock.driveRangeHook = func(m *mockGoogle, fileID string, start, end int64, w http.ResponseWriter) bool {
-		if unauthorized && start == 16 {
-			unauthorized = false
-			writeGoogleError(w, http.StatusUnauthorized, "authError")
-			return true
-		}
-		return false
-	}
-	env.process()
-	got := env.task(task.ID)
-	if got.Status != store.TaskDone {
-		t.Fatalf("401 API key harus fallback lalu selesai: %+v", got)
-	}
-	if env.mock.usercontentHits == 0 {
-		t.Error("fallback usercontent tidak terpakai sesudah 401 API key")
-	}
-	if strings.Contains(env.logBuf.String(), "api-key-mock") || strings.Contains(got.ErrorMessage, "api-key-mock") {
-		t.Error("API key bocor ke log/pesan error")
-	}
-}
-
-// Tanpa API key: seluruh streaming + thumbnail lewat fallback
-// usercontent, resume offset tetap dari sesi YouTube.
-func TestFallbackUsercontentStreamingDanThumbnail(t *testing.T) {
+// Seluruh streaming + thumbnail lewat endpoint usercontent link
+// berbagi, resume offset tetap dari sesi YouTube.
+func TestUsercontentStreamingDanThumbnail(t *testing.T) {
 	video := patternVideo(50)
 	env := newWorkerEnv(t, video)
-	env.clearAPIKey()
 	task := env.makeTask(env.now.Add(2*time.Hour), true)
 	env.process()
 	got := env.task(task.ID)
 	if got.Status != store.TaskDone || got.YouTubeVideoID == "" {
-		t.Fatalf("fallback usercontent harus selesai: %+v", got)
+		t.Fatalf("usercontent harus selesai: %+v", got)
 	}
 	if env.mock.usercontentHits == 0 || !strings.Contains(env.mock.usercontentQuery, "confirm=t") {
 		t.Errorf("usercontent hits=%d query=%q", env.mock.usercontentHits, env.mock.usercontentQuery)
 	}
 	if env.mock.thumbSetCount != 1 {
-		t.Errorf("thumbnail fallback dipasang %d kali", env.mock.thumbSetCount)
+		t.Errorf("thumbnail dipasang %d kali", env.mock.thumbSetCount)
 	}
 	for _, sess := range env.mock.sessions {
 		if string(sess.data) != string(video) {
-			t.Error("isi yang diterima YouTube tidak sama dengan file fallback")
+			t.Error("isi yang diterima YouTube tidak sama dengan file sumber")
 		}
 	}
 }
 
-// Link privat di jalur fallback menjawab halaman HTML: tugas perlu
+// Link privat menjawab halaman HTML: tugas perlu
 // perhatian dengan pesan anyone-with-link, dan tidak ada byte HTML
 // (bahkan tidak ada insert) yang sampai ke YouTube.
 func TestLinkPrivatHTMLTidakKeYouTube(t *testing.T) {
 	env := newWorkerEnv(t, patternVideo(50))
-	env.clearAPIKey()
 	env.mock.metaStatus[videoFileID] = http.StatusNotFound
 	task := env.makeTask(env.now.Add(2*time.Hour), false)
 	env.process()
@@ -691,7 +643,7 @@ func seedResumedSession(t *testing.T, env *workerEnv, task store.Task, synced ti
 	if err := env.st.SaveUploadSession(ctx, task.ID, enc, synced); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.st.SaveDriveMetadata(ctx, task.ID, int64(len(env.mock.video)), "video/mp4", env.mock.md5Hex()); err != nil {
+	if err := env.st.SaveDriveMetadata(ctx, task.ID, int64(len(env.mock.video)), "video/mp4"); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.st.SaveUploadProgress(ctx, task.ID, store.TaskUploading, offset, int64(len(env.mock.video)), true); err != nil {
