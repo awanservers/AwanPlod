@@ -62,12 +62,14 @@ func (s *Server) handleActivityLog(w http.ResponseWriter, r *http.Request, user 
 			})
 		}
 	}
-	entries, err := s.store.ListActivity(r.Context(), filterUserID, 200)
+	entries, err := s.store.ListActivity(r.Context(), filterUserID, 500)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	for _, entry := range entries {
+	pageEntries, page, pages := paginate(entries, requestedPage(r, "halaman"))
+	data.ActivityPg = pageNav(r, "/log", "halaman", page, pages, len(entries), "")
+	for _, entry := range pageEntries {
 		data.Activity = append(data.Activity, activityView{
 			When:       formatWaktu(entry.CreatedAt),
 			Username:   entry.Username,

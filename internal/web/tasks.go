@@ -552,7 +552,9 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request, user *store.
 		return
 	}
 	data := pageData{Title: "Beranda", User: viewUser(user), Notice: flashNotice(r)}
-	for _, task := range tasks {
+	pageTasks, page, pages := paginate(tasks, requestedPage(r, "halaman"))
+	data.TasksPage = pageNav(r, "/", "halaman", page, pages, len(tasks), "")
+	for _, task := range pageTasks {
 		data.Tasks = append(data.Tasks, viewTask(task))
 	}
 	if user.Role == store.RoleAdmin {
@@ -604,8 +606,11 @@ func (s *Server) handleTasksJSON(w http.ResponseWriter, r *http.Request, user *s
 		s.serverError(w, r, err)
 		return
 	}
-	out := make([]taskStatusJSON, 0, len(tasks))
-	for _, task := range tasks {
+	// Polling mengikuti halaman yang sedang dibuka agar jumlah baris
+	// cocok dengan yang dirender (tidak reload berputar).
+	pageTasks, _, _ := paginate(tasks, requestedPage(r, "halaman"))
+	out := make([]taskStatusJSON, 0, len(pageTasks))
+	for _, task := range pageTasks {
 		view := viewTask(task)
 		out = append(out, taskStatusJSON{
 			ID:              task.ID,

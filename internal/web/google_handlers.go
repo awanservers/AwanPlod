@@ -152,7 +152,10 @@ func viewChannel(ch store.Channel) channelView {
 		StatusClass:   class,
 		LastChecked:   formatWaktu(ch.LastCheckedAt),
 		LastError:     ch.LastError,
-		CanRelink:     ch.Status != store.StatusConnected || ch.OwnerUserID == 0,
+		// Tautkan ulang selalu ditawarkan: channel terhubung pun
+		// mungkin perlu izin baru (analytics menu Laporan). Channel
+		// berbeda tetap ditolak server.
+		CanRelink: true,
 	}
 }
 
@@ -398,7 +401,9 @@ func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request, user *st
 			s.serverError(w, r, err)
 			return
 		}
-		for _, ch := range channels {
+		pageChannels, page, pages := paginate(channels, requestedPage(r, "halaman"))
+		data.ChannelsPg = pageNav(r, "/channel", "halaman", page, pages, len(channels), "")
+		for _, ch := range pageChannels {
 			data.Channels = append(data.Channels, viewChannel(ch))
 		}
 		// Akun tujuan penautan: akun aktif yang belum punya channel,
@@ -489,13 +494,12 @@ func (s *Server) handleStartOAuth(w http.ResponseWriter, r *http.Request, user *
 			"Akun tujuan sedang dinonaktifkan. Aktifkan dulu dari menu Pengguna, lalu tautkan channel.")
 		return
 	}
-	if existing, err := s.store.ChannelByOwner(ctx, target.ID); err == nil &&
-		existing.Status == store.StatusConnected {
-		s.oauthError(w, r, user, http.StatusBadRequest, fmt.Sprintf(
-			"Akun %s sudah terikat channel %q (satu akun satu channel). Admin harus memutuskan ikatan lama dulu sebelum menautkan channel lain.",
-			target.Username, existing.Title))
-		return
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+	// Akun yang sudah punya channel terhubung tetap boleh memulai
+	// penautan: itu jalur tautkan ulang channel yang sama (mis.
+	// menambah izin analytics menu Laporan). Channel yang berbeda
+	// tetap ditolak di akhir oleh UpsertChannel (satu akun satu
+	// channel), jadi ikatan tidak bisa diganti diam-diam.
+	if _, err := s.store.ChannelByOwner(ctx, target.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.serverError(w, r, err)
 		return
 	}
@@ -763,7 +767,7 @@ func (s *Server) handleCheckChannel(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	accessToken, err := s.accessTokenFor(ctx, secretbox.ContextChannelRefreshToken, ch.RefreshTokenEnc, googleapi.ChannelScopes)
+	accessToken, err := s.accessTokenFor(ctx, secretbox.ContextChannelRefreshToken, ch.RefreshTokenEnc, googleapi.UploadScopes)
 	if err == nil {
 		var channels []googleapi.Channel
 		channels, err = s.google.ListMyChannels(ctx, accessToken)

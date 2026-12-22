@@ -37,7 +37,7 @@ func TestAuthCodeURL(t *testing.T) {
 		}
 	}
 	scope := q.Get("scope")
-	for _, want := range []string{"youtube.upload", "youtube.force-ssl", "youtube.readonly"} {
+	for _, want := range []string{"youtube.upload", "youtube.force-ssl", "youtube.readonly", "yt-analytics.readonly"} {
 		if !strings.Contains(scope, want) {
 			t.Errorf("scope channel %q tidak mengandung %s", scope, want)
 		}
@@ -46,9 +46,14 @@ func TestAuthCodeURL(t *testing.T) {
 		t.Errorf("scope channel tidak boleh mengandung drive: %q", scope)
 	}
 
-	// Scope yang diminta persis tiga scope YouTube, tanpa Drive.
-	if len(googleapi.ChannelScopes) != 3 {
-		t.Errorf("ChannelScopes = %v, mau tepat 3 scope YouTube", googleapi.ChannelScopes)
+	// Scope penautan persis empat (termasuk analytics Laporan),
+	// tanpa Drive. Scope wajib upload tetap tiga agar token lama
+	// tanpa analytics tidak rusak.
+	if len(googleapi.ChannelScopes) != 4 {
+		t.Errorf("ChannelScopes = %v, mau tepat 4 scope", googleapi.ChannelScopes)
+	}
+	if len(googleapi.UploadScopes) != 3 {
+		t.Errorf("UploadScopes = %v, mau tepat 3 scope tanpa analytics", googleapi.UploadScopes)
 	}
 }
 
@@ -200,9 +205,9 @@ func TestCheckScopes(t *testing.T) {
 		{"kurang force-ssl ditolak", googleapi.Tokens{ScopePresent: true,
 			Scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"}, true},
 		{"penuh diterima", googleapi.Tokens{ScopePresent: true,
-			Scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/youtube.readonly"}, false},
+			Scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly"}, false},
 		{"penuh plus ekstra diterima", googleapi.Tokens{ScopePresent: true,
-			Scope: "openid https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl"}, false},
+			Scope: "openid https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly"}, false},
 	}
 	for _, tc := range cases {
 		err := tc.tokens.CheckScopes(googleapi.ChannelScopes)

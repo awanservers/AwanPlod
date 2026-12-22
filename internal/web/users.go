@@ -41,7 +41,7 @@ func (s *Server) usersData(r *http.Request, user *store.User) (pageData, error) 
 		return data, err
 	}
 	for _, st := range stats {
-		data.Users = append(data.Users, panelUserView{
+		data.AllUsers = append(data.AllUsers, panelUserView{
 			ID:           st.User.ID,
 			Username:     st.User.Username,
 			RoleLabel:    roleLabel(st.User.Role),
@@ -54,6 +54,9 @@ func (s *Server) usersData(r *http.Request, user *store.User) (pageData, error) 
 			CreatedAt:    formatWaktu(st.User.CreatedAt),
 		})
 	}
+	pageUsers, page, pages := paginate(data.AllUsers, requestedPage(r, "halaman"))
+	data.Users = pageUsers
+	data.UsersPage = pageNav(r, "/pengguna", "halaman", page, pages, len(data.AllUsers), "#tab=daftar")
 	return data, nil
 }
 

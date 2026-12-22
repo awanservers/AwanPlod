@@ -469,7 +469,7 @@ func (t *tokenSource) get(ctx context.Context, force bool) (string, error) {
 			return "", ferr
 		}
 		token, err = t.worker.tokens.AccessTokenFor(callCtx,
-			secretbox.ContextChannelRefreshToken, ch.RefreshTokenEnc, googleapi.ChannelScopes)
+			secretbox.ContextChannelRefreshToken, ch.RefreshTokenEnc, googleapi.UploadScopes)
 		if err == nil {
 			_ = t.worker.store.UpdateChannelStatus(callCtx, ch.ID, store.StatusConnected, "")
 		}

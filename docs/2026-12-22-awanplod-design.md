@@ -89,7 +89,15 @@ Bandwidth tetap lewat VPS dua arah (Drive→VPS→YouTube); disk nyaris nol.
   otomatis dari origin. Satu project Google Cloud untuk semua
   channel.
 - Scope hanya YouTube: `youtube.upload` + `youtube.force-ssl`
-  (thumbnail) + `youtube.readonly` (identitas channel).
+  (thumbnail) + `youtube.readonly` (identitas + daftar video) +
+  `yt-analytics.readonly` (performa per video menu Laporan).
+  Channel lama tanpa scope analytics tetap bisa upload; menu Laporan
+  meminta tautkan ulang. Project Google perlu YouTube Data API v3 +
+  YouTube Analytics API aktif.
+- Menu Laporan: performa per video (default terbaru, filter
+  rentang/urut/cari, pagination 25) + stok terjadwal, cache 30 menit.
+  Daftar panjang lain (Beranda, Log, Pengguna, Channel) juga
+  pagination 25 per halaman, filter terjaga.
 - Refresh token channel terenkripsi AES-256-GCM di SQLite.
   Migrasi v6 menghapus tabel/kolom token Drive lama tuntas; data
   user/channel/tugas lama utuh, resource key link disimpan per tugas.

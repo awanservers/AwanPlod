@@ -68,8 +68,14 @@
     <section class="panel tabpanel" role="tabpanel" id="panel-panduan" aria-labelledby="tab-panduan" data-tabpanel="panduan" tabindex="0">
   <ol class="guide">
     <li>Buat project Google Cloud khusus AwanPlod.</li>
-    <li>Aktifkan <strong>YouTube Data API v3</strong>.</li>
+    <li>Aktifkan <strong>YouTube Data API v3</strong> dan <strong>YouTube Analytics API</strong> (untuk menu Laporan).</li>
     <li>Buka Google Auth Platform, selesaikan Get Started. Audience: <strong>External</strong>.</li>
+    <li>Di Data Access, tambahkan scope lewat Manually add scopes:
+      <code>https://www.googleapis.com/auth/youtube.upload</code>,
+      <code>https://www.googleapis.com/auth/youtube.force-ssl</code>,
+      <code>https://www.googleapis.com/auth/youtube.readonly</code>,
+      <code>https://www.googleapis.com/auth/yt-analytics.readonly</code>,
+      lalu Add to table, Update, Save.</li>
     <li>Isi Branding:
       homepage <code>https://awanplod.awanservers.com/about</code>,
       privacy <code>https://awanplod.awanservers.com/privacy</code>,
@@ -78,7 +84,7 @@
     <li>Buat OAuth Client jenis <strong>Web application</strong>. Isi Authorized redirect URIs dengan Redirect URI dari tab Kredensial OAuth.</li>
     <li>Unduh file <code>client_secret_....json</code>, lalu upload di tab Kredensial OAuth. Atau tempel Client ID dan Client Secret manual.</li>
     <li>Di Audience, Publish ke <strong>Production</strong>. Jangan submit verifikasi; saat menautkan channel, klik lewat layar peringatan aplikasi belum terverifikasi.</li>
-    <li>Tautkan channel di halaman <a href="/channel">Channel</a>.</li>
+    <li>Tautkan channel di halaman <a href="/channel">Channel</a>. Channel yang sudah tertaut sebelum menu Laporan ada: tautkan ulang sekali agar izin analytics ikut. File JSON tidak perlu diganti.</li>
   </ol>
     </section>
 </div>

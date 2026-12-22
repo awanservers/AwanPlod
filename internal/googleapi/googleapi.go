@@ -24,14 +24,24 @@ import (
 )
 
 // Scope OAuth per keperluan penautan.
+const (
+	ScopeUpload    = "https://www.googleapis.com/auth/youtube.upload"
+	ScopeForceSSL  = "https://www.googleapis.com/auth/youtube.force-ssl"
+	ScopeReadonly  = "https://www.googleapis.com/auth/youtube.readonly"
+	ScopeAnalytics = "https://www.googleapis.com/auth/yt-analytics.readonly"
+)
+
 var (
-	// ChannelScopes: upload video, pasang thumbnail (force-ssl), dan
-	// membaca identitas channel (readonly).
-	ChannelScopes = []string{
-		"https://www.googleapis.com/auth/youtube.upload",
-		"https://www.googleapis.com/auth/youtube.force-ssl",
-		"https://www.googleapis.com/auth/youtube.readonly",
-	}
+	// ChannelScopes diminta saat menautkan channel: upload, thumbnail
+	// (force-ssl), identitas + daftar video (readonly), dan performa
+	// per video untuk menu Laporan (yt-analytics.readonly).
+	ChannelScopes = []string{ScopeUpload, ScopeForceSSL, ScopeReadonly, ScopeAnalytics}
+	// UploadScopes adalah scope wajib jalur upload/cek koneksi.
+	// Sengaja tanpa analytics: channel yang ditautkan sebelum menu
+	// Laporan ada tokennya belum punya scope analytics, dan tugas
+	// upload-nya tidak boleh ikut rusak. Menu Laporan yang meminta
+	// tautkan ulang bila analytics ditolak Google.
+	UploadScopes = []string{ScopeUpload, ScopeForceSSL, ScopeReadonly}
 )
 
 // URL bawaan Google. Tes menggantinya dengan server httptest.
@@ -43,6 +53,9 @@ const (
 	// DefaultUploadBaseURL adalah pangkal endpoint upload YouTube
 	// (videos.insert resumable + thumbnails.set).
 	DefaultUploadBaseURL = "https://www.googleapis.com/upload/youtube/v3"
+	// DefaultAnalyticsBaseURL adalah pangkal YouTube Analytics API v2
+	// (reports.query performa per video, menu Laporan).
+	DefaultAnalyticsBaseURL = "https://youtubeanalytics.googleapis.com/v2"
 )
 
 // maxResponseBytes membatasi body respons Google yang dibaca. Respons
@@ -58,6 +71,9 @@ type Client struct {
 	RevokeURL      string
 	YouTubeBaseURL string
 	UploadBaseURL  string
+	// AnalyticsBaseURL adalah pangkal YouTube Analytics API;
+	// kosong berarti bawaan Google.
+	AnalyticsBaseURL string
 	// DriveUserContentURL adalah endpoint unduhan publik link
 	// berbagi; kosong berarti bawaan Google.
 	DriveUserContentURL string
@@ -96,6 +112,13 @@ func (c *Client) youtubeBaseURL() string {
 		return strings.TrimSuffix(c.YouTubeBaseURL, "/")
 	}
 	return DefaultYouTubeBaseURL
+}
+
+func (c *Client) analyticsBaseURL() string {
+	if c != nil && c.AnalyticsBaseURL != "" {
+		return strings.TrimSuffix(c.AnalyticsBaseURL, "/")
+	}
+	return DefaultAnalyticsBaseURL
 }
 
 func (c *Client) uploadBaseURL() string {

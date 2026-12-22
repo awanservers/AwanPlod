@@ -1,0 +1,106 @@
+{{template "head" .}}
+<h1>Laporan</h1>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+{{with .Report}}
+{{if .NoChannel}}
+<section class="panel">
+  <div class="empty-state"><p>Belum ada channel terhubung. <a href="/channel">Tautkan channel</a> dulu untuk melihat laporan.</p></div>
+</section>
+{{else}}
+<p class="subtitle">{{.ChannelTitle}}{{if .FetchedAt}} · data diambil {{.FetchedAt}}{{end}}</p>
+{{if .NoAnalytics}}<p class="warning" role="alert">Izin laporan performa belum aktif untuk channel ini. Tautkan ulang channel di menu <a href="/channel">Channel</a> untuk mengaktifkan laporan (admin: aktifkan juga YouTube Analytics API dan scope yt-analytics.readonly di Google Cloud, lihat Pengaturan, Panduan Google Cloud). Angka views dan likes di bawah masih seumur video.</p>{{end}}
+<div class="tabs tabs-wide" data-tabs>
+  <div class="tablist" role="tablist" aria-label="Bagian laporan">
+    <button type="button" role="tab" id="tab-performa" aria-controls="panel-performa" aria-selected="true" data-tab="performa">Performa Video</button>
+    <button type="button" role="tab" id="tab-stok" aria-controls="panel-stok" aria-selected="false" data-tab="stok">Stok &amp; Jadwal{{if .StockCount}} ({{.StockCount}}){{end}}</button>
+  </div>
+  <section class="panel tabpanel" role="tabpanel" id="panel-performa" aria-labelledby="tab-performa" data-tabpanel="performa" tabindex="0">
+    <form method="get" action="/laporan" class="filter-bar">
+      {{if .Channels}}
+      <label>Channel
+        <select name="channel">
+          {{range .Channels}}<option value="{{.ID}}"{{if eq .ID $.Report.ChannelID}} selected{{end}}>{{.Title}}{{if .OwnerUsername}} ({{.OwnerUsername}}){{end}}</option>{{end}}
+        </select>
+      </label>
+      {{end}}
+      <label>Rentang
+        <select name="rentang">
+          <option value="7"{{if eq .Range "7"}} selected{{end}}>7 hari</option>
+          <option value="28"{{if eq .Range "28"}} selected{{end}}>28 hari</option>
+          <option value="90"{{if eq .Range "90"}} selected{{end}}>90 hari</option>
+          <option value="semua"{{if eq .Range "semua"}} selected{{end}}>Semua</option>
+        </select>
+      </label>
+      <label>Urutkan
+        <select name="urut">
+          <option value="terbaru"{{if eq .Sort "terbaru"}} selected{{end}}>Terbaru</option>
+          <option value="views"{{if eq .Sort "views"}} selected{{end}}>Views tertinggi</option>
+          <option value="watchtime"{{if eq .Sort "watchtime"}} selected{{end}}>Watch time tertinggi</option>
+          <option value="persen"{{if eq .Sort "persen"}} selected{{end}}>% ditonton tertinggi</option>
+        </select>
+      </label>
+      <label>Cari judul
+        <input type="text" name="cari" value="{{.Search}}" autocomplete="off">
+      </label>
+      <button type="submit" class="btn btn-primary">Terapkan</button>
+      <button type="submit" class="btn" name="segar" value="1">Muat Ulang</button>
+    </form>
+    <p class="field-note">Data performa dari YouTube Analytics, telat 2-3 hari. Video yang baru tayang angkanya menyusul.</p>
+    {{if .Rows}}
+    <div class="table-wrap">
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th scope="col">Video</th>
+            <th scope="col">Tayang</th>
+            <th scope="col" class="num">Views</th>
+            <th scope="col" class="num">Watch time (jam)</th>
+            <th scope="col" class="num">Rata-rata ditonton</th>
+            <th scope="col" class="num">% ditonton</th>
+            <th scope="col" class="num">Subs</th>
+            <th scope="col" class="num">Likes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Rows}}
+          <tr>
+            <td class="report-title"><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a></td>
+            <td class="nowrap"><span data-publish-at="{{.PublishedAt}}"></span></td>
+            <td class="num">{{.Views}}</td>
+            <td class="num">{{.WatchHours}}</td>
+            <td class="num">{{.AvgDuration}}</td>
+            <td class="num">{{.AvgPercent}}</td>
+            <td class="num">{{.Subs}}</td>
+            <td class="num">{{.Likes}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{template "pagination" .Page}}
+    {{else}}
+    <div class="empty-state"><p>Tidak ada video yang cocok.</p></div>
+    {{end}}
+  </section>
+  <section class="panel tabpanel" role="tabpanel" id="panel-stok" aria-labelledby="tab-stok" data-tabpanel="stok" tabindex="0">
+    {{if .Stock}}
+    <p class="result-count">{{.StockCount}} video terjadwal.</p>
+    <ul class="rows">
+      {{range .Stock}}
+      <li class="row">
+        <div class="row-main">
+          <span class="row-title"><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a></span>
+          <div class="row-meta">Tayang <span data-publish-at="{{.PublishAt}}"></span></div>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{template "pagination" .StockPage}}
+    {{else}}
+    <div class="empty-state"><p>Tidak ada video terjadwal. Stok kosong.</p></div>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}
+{{template "foot" .}}

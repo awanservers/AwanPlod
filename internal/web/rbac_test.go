@@ -127,14 +127,17 @@ func TestPenggunaTautkanSendiriSatuChannel(t *testing.T) {
 			task.ChannelID, task.OwnerUserID, ch.ID, operator.ID)
 	}
 
-	// Tautkan kedua (channel lain) ditolak sebelum OAuth.
+	// Tautkan ulang boleh dimulai (izin analytics), tetapi channel
+	// lain tetap ditolak di callback: ikatan tidak bisa diganti.
 	setMockChannels(mock, googleapi.Channel{ID: "UC999", Title: "Channel Lain"})
-	_, body = op.do(http.MethodGet, "/channel", nil)
-	resp, body = op.do(http.MethodPost, "/channel/tautkan",
-		url.Values{"csrf_token": {csrfFrom(t, body)}})
+	state2, _ := startLink(t, op, "/channel/tautkan")
+	resp, body = callback(t, op, url.Values{"code": {"code-1"}, "state": {state2}})
 	if resp.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(body, "sudah terikat channel") {
-		t.Errorf("tautkan kedua = %d, mau 400 sudah terikat:\\n%s", resp.StatusCode, body)
+		!strings.Contains(body, "sudah terikat channel lain") {
+		t.Errorf("tautkan channel lain = %d, mau 400 sudah terikat:\\n%s", resp.StatusCode, body)
+	}
+	if ch2, _ := st.ChannelByOwner(context.Background(), operator.ID); ch2.YouTubeChannelID != "UC123" {
+		t.Errorf("channel operator berubah jadi %q, mau tetap UC123", ch2.YouTubeChannelID)
 	}
 
 	// Channel yang sama ditautkan admin untuk akun lain: ditolak.
@@ -197,15 +200,12 @@ func TestAdminTautkanUntukAkunTujuanDanManipulasiCallback(t *testing.T) {
 	}
 	_ = taskID
 
-	// Admin menautkan lagi ke akun yang sudah punya channel: ditolak.
-	_, body = admin.do(http.MethodGet, "/channel", nil)
-	resp, body = admin.do(http.MethodPost, "/channel/tautkan", url.Values{
-		"csrf_token":     {csrfFrom(t, body)},
-		"target_user_id": {strconv.FormatInt(operator.ID, 10)},
-	})
-	if resp.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(body, "sudah terikat channel") {
-		t.Errorf("admin tautkan ke akun berchannel = %d, mau 400:\\n%s", resp.StatusCode, body)
+	// Admin tautkan ulang channel yang sama untuk akun berchannel:
+	// boleh (izin analytics), ikatan tetap channel itu.
+	state2 := startLinkFor(t, admin, operator.ID)
+	resp, body = callback(t, admin, url.Values{"code": {"code-1"}, "state": {state2}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("admin tautkan ulang channel sama = %d, mau 303:\\n%s", resp.StatusCode, body)
 	}
 	// Pengguna mencoba menautkan untuk akun lain: 403.
 	_, body = op.do(http.MethodGet, "/channel", nil)

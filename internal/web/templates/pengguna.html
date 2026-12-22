@@ -52,6 +52,7 @@
     </li>
     {{end}}
   </ul>
+  {{template "pagination" .UsersPage}}
     </section>
     <section class="panel tabpanel" role="tabpanel" id="panel-buat" aria-labelledby="tab-buat" data-tabpanel="buat" tabindex="0">
   <form method="post" action="/pengguna" class="form-stack form-narrow">
@@ -80,14 +81,14 @@
   </form>
     </section>
     <section class="panel tabpanel" role="tabpanel" id="panel-reset" aria-labelledby="tab-reset" data-tabpanel="reset" tabindex="0">
-  {{$hasReset := false}}{{range .Users}}{{if not .IsSelf}}{{$hasReset = true}}{{end}}{{end}}
+  {{$hasReset := false}}{{range .AllUsers}}{{if not .IsSelf}}{{$hasReset = true}}{{end}}{{end}}
   {{if not $hasReset}}
   <div class="empty-state">
     <p>Belum ada akun lain. Kata sandi Anda sendiri diganti di Pengaturan.</p>
     <a class="btn" href="/pengaturan#tab=sandi">Ganti Kata Sandi Saya</a>
   </div>
   {{end}}
-  {{range .Users}}{{if not .IsSelf}}
+  {{range .AllUsers}}{{if not .IsSelf}}
   <h3>{{.Username}}</h3>
   <form method="post" action="/pengguna/{{.ID}}/sandi" class="form-stack form-narrow">
     <input type="hidden" name="csrf_token" value="{{$.CSRF}}">

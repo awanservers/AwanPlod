@@ -18,7 +18,7 @@ func (s *Server) channelPlaylists(ctx context.Context, ch store.Channel) ([]goog
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	token, err := s.accessTokenFor(ctx, secretbox.ContextChannelRefreshToken,
-		ch.RefreshTokenEnc, googleapi.ChannelScopes)
+		ch.RefreshTokenEnc, googleapi.UploadScopes)
 	if err != nil {
 		return nil, err
 	}

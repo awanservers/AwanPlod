@@ -39,9 +39,6 @@
           {{if eq $.User.Role "admin"}}{{if .OwnerUsername}}Pemilik: {{.OwnerUsername}}{{else}}Belum terikat akun{{end}} · {{end}}{{if .Handle}}<a href="{{.PublicURL}}" target="_blank" rel="noopener">{{.Handle}}</a> · ID {{.YouTubeID}}{{else}}ID <a href="{{.PublicURL}}" target="_blank" rel="noopener">{{.YouTubeID}}</a>{{end}} · Terakhir dicek {{.LastChecked}}
         </div>
         {{if .LastError}}<div class="row-error">{{.LastError}}</div>{{end}}
-        {{if and (ne $.User.Role "admin") (not .CanRelink)}}
-        <div class="row-meta">Untuk mengganti channel, minta admin memutuskan ikatan ini dulu.</div>
-        {{end}}
       </div>
       <div class="row-actions">
         <form method="post" action="/channel/{{.ID}}/cek" class="inline-form">
@@ -82,6 +79,7 @@
     </li>
     {{end}}
   </ul>
+  {{template "pagination" .ChannelsPg}}
   {{else}}
   <div class="empty-state">
     <p>{{if eq .User.Role "admin"}}Belum ada channel tertaut.{{else}}Akun Anda belum terikat channel.{{end}}</p>

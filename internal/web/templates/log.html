@@ -15,7 +15,7 @@
 
 <section class="panel">
   {{if .Activity}}
-  <p class="result-count">{{len .Activity}} aktivitas terakhir</p>
+  <p class="result-count">{{.ActivityPg.Total}} aktivitas terakhir</p>
   <ul class="rows log-rows">
     {{range .Activity}}
     <li class="row">
@@ -27,6 +27,7 @@
     </li>
     {{end}}
   </ul>
+  {{template "pagination" .ActivityPg}}
   {{else}}
   <div class="empty-state"><p>Belum ada aktivitas tercatat.</p></div>
   {{end}}

@@ -107,6 +107,10 @@ type Server struct {
 	// setupMu menserialkan pembuatan admin pertama agar permintaan setup
 	// paralel tidak sama-sama menjalankan hashing argon2id.
 	setupMu sync.Mutex
+	// reportCache menyimpan hasil menu Laporan per channel+rentang
+	// (TTL di report.go) agar tidak boros kuota API.
+	reportMu    sync.Mutex
+	reportCache map[string]reportBundle
 	// hashPassword bisa diganti tes untuk membuktikan setup tertutup
 	// tidak menjalankan hashing.
 	hashPassword func(string) (string, error)
@@ -156,6 +160,7 @@ func New(st *store.Store, secret []byte, opts Options) (*Server, error) {
 	mux.HandleFunc("POST /channel/{id}/cek", s.requireAuth(s.handleCheckChannel))
 	mux.HandleFunc("GET /oauth/callback", s.requireAuth(s.handleOAuthCallback))
 	mux.HandleFunc("GET /log", s.requireAuth(s.handleActivityLog))
+	mux.HandleFunc("GET /laporan", s.requireAuth(s.handleReport))
 	mux.HandleFunc("GET /tugas/baru", s.requireAuth(s.handleNewTaskForm))
 	mux.HandleFunc("POST /tugas", s.requireAuth(s.handleCreateTask))
 	mux.HandleFunc("GET /tugas/{id}", s.requireAuth(s.handleTaskDetail))
@@ -273,6 +278,12 @@ type pageData struct {
 
 	// Beranda, form tugas baru, detail tugas.
 	Tasks       []taskView
+	TasksPage   pageView
+	ActivityPg  pageView
+	UsersPage   pageView
+	ChannelsPg  pageView
+	AllUsers    []panelUserView // semua akun untuk tab Reset (daftar dipaginasi)
+	Report      *reportView
 	Task        *taskDetailView
 	Form        *taskFormView
 	FieldErrors map[string]string

@@ -41,6 +41,12 @@ type mockGoogle struct {
 	channels            []googleapi.Channel
 	playlists           []googleapi.Playlist
 	playlistsFail       bool
+	// Fixture menu Laporan.
+	reportVideos   []googleapi.VideoInfo
+	reportMetrics  map[string]googleapi.VideoMetrics
+	analyticsFail  bool
+	analyticsQuery url.Values
+	reportHits     int
 	revokedTokens       []string
 	// privateFileIDs: file link berbagi yang menjawab halaman HTML
 	// login di endpoint usercontent (link belum anyone-with-link).
@@ -101,9 +107,66 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 				items = append(items, map[string]any{
 					"id":      ch.ID,
 					"snippet": map[string]any{"title": ch.Title, "customUrl": "@" + ch.Handle},
+					"contentDetails": map[string]any{"relatedPlaylists": map[string]any{"uploads": "UUuploads"}},
 				})
 			}
 			json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case "/youtube/playlistItems":
+			mock.reportHits++
+			items := []map[string]any{}
+			for _, v := range mock.reportVideos {
+				items = append(items, map[string]any{
+					"contentDetails": map[string]any{"videoId": v.ID},
+				})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case "/youtube/videos":
+			want := map[string]bool{}
+			for _, id := range strings.Split(r.URL.Query().Get("id"), ",") {
+				want[id] = true
+			}
+			items := []map[string]any{}
+			for _, v := range mock.reportVideos {
+				if !want[v.ID] {
+					continue
+				}
+				status := map[string]any{"privacyStatus": v.Privacy}
+				if !v.PublishAt.IsZero() {
+					status["publishAt"] = v.PublishAt.UTC().Format(time.RFC3339)
+				}
+				items = append(items, map[string]any{
+					"id": v.ID,
+					"snippet": map[string]any{"title": v.Title,
+						"publishedAt": v.PublishedAt.UTC().Format(time.RFC3339)},
+					"status": status,
+					"statistics": map[string]any{
+						"viewCount": fmt.Sprint(v.ViewCount),
+						"likeCount": fmt.Sprint(v.LikeCount),
+					},
+				})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case "/analytics/reports":
+			mock.analyticsQuery = r.URL.Query()
+			if mock.analyticsFail {
+				w.WriteHeader(http.StatusForbidden)
+				io.WriteString(w, `{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}]}}`)
+				return
+			}
+			rows := []any{}
+			for id, m := range mock.reportMetrics {
+				rows = append(rows, []any{id, m.Views, m.EstimatedMinutesWatch,
+					m.AverageViewDuration, m.AverageViewPercentage, m.SubscribersGained, m.Likes})
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"columnHeaders": []map[string]any{
+					{"name": "video"}, {"name": "views"},
+					{"name": "estimatedMinutesWatched"}, {"name": "averageViewDuration"},
+					{"name": "averageViewPercentage"}, {"name": "subscribersGained"},
+					{"name": "likes"},
+				},
+				"rows": rows,
+			})
 		case "/youtube/playlists":
 			if mock.playlistsFail {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -146,6 +209,7 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 		TokenURL:            srv.URL + "/token",
 		RevokeURL:           srv.URL + "/revoke",
 		YouTubeBaseURL:      srv.URL + "/youtube",
+		AnalyticsBaseURL:    srv.URL + "/analytics",
 		DriveUserContentURL: srv.URL + "/usercontent/download",
 	}
 }
