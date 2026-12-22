@@ -17,11 +17,12 @@
 {{end}}    <section class="panel tabpanel" role="tabpanel" id="panel-rincian" aria-labelledby="tab-rincian" data-tabpanel="rincian" tabindex="0">
   <dl class="detail-list">
     <dt>Channel</dt><dd>{{.Task.ChannelTitle}}</dd>
-    <dt>Jadwal tayang</dt><dd>{{.Task.PublishLabel}}</dd>
+    <dt>Jadwal tayang</dt><dd><span data-publish-at="{{.Task.PublishAtISO}}">{{.Task.PublishLabel}}</span></dd>
     <dt>Privacy</dt><dd>Private sampai jadwal tayang</dd>
     <dt>Kategori</dt><dd>{{.Task.CategoryName}}</dd>
     <dt>Made for kids</dt><dd>{{.Task.MadeForKidsLabel}}</dd>
     <dt>Konten sintetis/AI</dt><dd>{{.Task.SyntheticLabel}}</dd>
+    {{if .Task.PlaylistLabel}}<dt>Playlist</dt><dd>{{.Task.PlaylistLabel}}<div class="row-meta">{{.Task.PlaylistStatusLabel}}</div></dd>{{end}}
     <dt>Tag</dt><dd>{{if .Task.TagsJoined}}{{.Task.TagsJoined}}{{else}}<span class="muted">Tidak ada tag</span>{{end}}</dd>
     <dt>Deskripsi</dt><dd class="pre-wrap">{{if .Task.Description}}{{.Task.Description}}{{else}}<span class="muted">Tidak ada deskripsi</span>{{end}}</dd>
     <dt>File video Drive</dt><dd><code>{{.Task.DriveVideoFileID}}</code></dd>
@@ -36,7 +37,7 @@
 
 {{if .Task.CanEditSchedule}}
 <section class="panel tabpanel" role="tabpanel" id="panel-jadwal" aria-labelledby="tab-jadwal" data-tabpanel="jadwal" tabindex="0">
-  <form method="post" action="/tugas/{{.Task.ID}}/jadwal" class="form-stack form-medium">
+  <form method="post" action="/tugas/{{.Task.ID}}/jadwal" data-schedule-edit data-publish-at="{{.Task.PublishAtISO}}">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <div class="schedule-row">
       <label class="field">Tanggal tayang <span class="req" aria-hidden="true">*</span>
@@ -46,7 +47,7 @@
         <input type="time" name="publish_time" value="{{.Task.ScheduleTime}}" required>
       </label>
       <label class="field">Zona waktu
-        <select name="timezone">
+        <select name="timezone" data-browser-tz>
           <option value="WIB"{{if eq .Task.ScheduleTZ "WIB"}} selected{{end}}>WIB (UTC+7)</option>
           <option value="WITA"{{if eq .Task.ScheduleTZ "WITA"}} selected{{end}}>WITA (UTC+8)</option>
           <option value="WIT"{{if eq .Task.ScheduleTZ "WIT"}} selected{{end}}>WIT (UTC+9)</option>

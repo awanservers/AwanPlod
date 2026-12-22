@@ -33,7 +33,7 @@
     <li class="row" data-task-id="{{.ID}}">
       <div class="row-main">
         <span class="row-title"><a href="/tugas/{{.ID}}">{{.Title}}</a></span><span class="badge {{.StatusClass}}" data-field="status">{{.StatusLabel}}</span>
-        <div class="row-meta">{{.ChannelTitle}} · Tayang {{.PublishWIB}}{{if .CreatedByName}} · oleh {{.CreatedByName}}{{end}}</div>
+        <div class="row-meta">{{.ChannelTitle}} · Tayang <span data-publish-at="{{.PublishAtISO}}">{{.PublishWIB}}</span>{{if .CreatedByName}} · oleh {{.CreatedByName}}{{end}}</div>
         {{if and (gt .Progress 0) (lt .Progress 100)}}
         <div class="progress-wrap">
           <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Progress}}" data-field="progress-bar-wrap">

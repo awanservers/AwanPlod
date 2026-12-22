@@ -402,6 +402,20 @@ CREATE INDEX idx_activity_log_created ON activity_log(created_at, id);
 	`
 DELETE FROM settings WHERE key = 'drive_api_key_enc';
 `,
+	// v9: pilihan playlist per tugas. mode '' = tanpa playlist,
+	// 'existing' = playlist_id + judul snapshot, 'new' = nama di
+	// playlist_title + playlist_privacy, playlist_id diisi worker
+	// sesudah playlist dibuat (sebelum item dimasukkan, agar retry
+	// tidak membuat playlist dobel). status ''/pending/done/failed;
+	// kegagalan playlist tidak menggagalkan upload video.
+	`
+ALTER TABLE tasks ADD COLUMN playlist_mode TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN playlist_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN playlist_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN playlist_privacy TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN playlist_status TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN playlist_error TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // Open membuka (membuat bila belum ada) database SQLite di dataDir/awanplod.db

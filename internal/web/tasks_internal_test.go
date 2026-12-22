@@ -83,7 +83,7 @@ func TestParseScheduleZonaWaktuKeUTC(t *testing.T) {
 		{"2026-02-30", "09:00", "WIB"},
 		{"23-12-2026", "09:00", "WIB"},
 		{"2026-12-23", "25:00", "WIB"},
-		{"2026-12-23", "09:00", "UTC"},
+		{"2026-12-23", "09:00", "Zona/Ngawur"},
 		{"2026-12-23", "09:00", ""},
 	} {
 		if _, msg := parseSchedule(bad[0], bad[1], bad[2]); msg == "" {
@@ -143,11 +143,11 @@ func TestParseTags(t *testing.T) {
 	}
 }
 
-// M4: total tag dihitung gaya YouTube — tag ber-spasi +2 (tanda kutip),
-// cap 500.
+// Total tag dihitung gaya YouTube: pemisah antar tag 1, tag
+// ber-spasi +2 (tanda kutip), cap 500.
 func TestParseTagsHitungGayaYouTube(t *testing.T) {
-	// Probe reviewer: 30 tag ber-spasi, total mentah 450, terhitung
-	// 450 + 30*2 = 510 > 500: ditolak.
+	// 30 tag ber-spasi, total mentah 450, terhitung
+	// 450 + 30*2 kutip + 29 pemisah = 539 > 500: ditolak.
 	probe := make([]string, 30)
 	for i := range probe {
 		probe[i] = fmt.Sprintf("tag%02d %s", i, strings.Repeat("x", 9)) // 15 rune
@@ -160,29 +160,73 @@ func TestParseTagsHitungGayaYouTube(t *testing.T) {
 		t.Fatalf("total mentah probe = %d, mau 450", raw)
 	}
 	if _, msg := parseTags(strings.Join(probe, ",")); msg == "" {
-		t.Error("30 tag ber-spasi total mentah 450 (terhitung 510) harus ditolak")
+		t.Error("30 tag ber-spasi total mentah 450 (terhitung 539) harus ditolak")
 	}
-	// Tepat 500 terhitung diterima: 25 tag ber-spasi 18 rune =
-	// 450 mentah + 50 kutip.
-	exact := make([]string, 25)
+	// Tepat 500 terhitung diterima, pemisah ikut dihitung:
+	// 10 tag ber-spasi total mentah 471 + 20 kutip + 9 pemisah = 500.
+	exact := make([]string, 10)
 	for i := range exact {
-		exact[i] = fmt.Sprintf("tag%02d %s", i, strings.Repeat("y", 12)) // 18 rune
+		n := 47
+		if i == 0 {
+			n = 48
+		}
+		exact[i] = fmt.Sprintf("tag%02d %s", i, strings.Repeat("y", n-6))
 	}
-	if tags, msg := parseTags(strings.Join(exact, ",")); msg != "" || len(tags) != 25 {
+	if tags, msg := parseTags(strings.Join(exact, ",")); msg != "" || len(tags) != 10 {
 		t.Errorf("total terhitung tepat 500 harus diterima: %v (%q)", tags, msg)
 	}
-	// Tanpa spasi tidak ada tambahan: 5 tag 100 rune = tepat 500.
+	// Satu karakter di atasnya ditolak.
+	exact[0] += "y"
+	if _, msg := parseTags(strings.Join(exact, ",")); msg == "" {
+		t.Error("total terhitung 501 harus ditolak")
+	}
+	// Tanpa spasi: 5 tag total mentah 496 + 4 pemisah = tepat 500.
 	plain := make([]string, 5)
 	for i := range plain {
-		plain[i] = strings.Repeat(string(rune('a'+i)), 100)
+		n := 99
+		if i == 0 {
+			n = 100
+		}
+		plain[i] = strings.Repeat(string(rune('a'+i)), n)
 	}
 	if _, msg := parseTags(strings.Join(plain, ",")); msg != "" {
-		t.Errorf("total mentah 500 tanpa spasi harus diterima: %s", msg)
+		t.Errorf("total terhitung tepat 500 tanpa spasi harus diterima: %s", msg)
+	}
+	plain[1] += "b"
+	if _, msg := parseTags(strings.Join(plain, ",")); msg == "" {
+		t.Error("total terhitung 501 tanpa spasi harus ditolak")
 	}
 	// Baris baru / karakter kontrol di tag ditolak.
 	for _, bad := range []string{"tag\nbaru", "tag\tbaru", "tag\x01baru"} {
 		if _, msg := parseTags(bad); msg == "" {
 			t.Errorf("parseTags(%q) harus ditolak", bad)
 		}
+	}
+}
+
+func TestZonaBrowserIANADanLabelIndonesia(t *testing.T) {
+	// Asia/Makassar = WITA (UTC+8): 20:00 lokal = 12:00 UTC.
+	at, msg := parseSchedule("2026-12-23", "20:00", "Asia/Makassar")
+	if msg != "" || at.Hour() != 12 {
+		t.Errorf("Asia/Makassar = %v %q, mau 12 UTC", at, msg)
+	}
+	if got := formatPublish(at, "Asia/Makassar"); !strings.HasSuffix(got, " WITA") {
+		t.Errorf("label Asia/Makassar = %q, mau akhiran WITA", got)
+	}
+	// Zona lain tetap bisa, label nama zonanya, bukan label Indonesia.
+	at, msg = parseSchedule("2026-12-23", "20:00", "Asia/Singapore")
+	if msg != "" || at.Hour() != 12 {
+		t.Errorf("Asia/Singapore = %v %q, mau 12 UTC", at, msg)
+	}
+	if got := formatPublish(at, "Asia/Singapore"); !strings.HasSuffix(got, " Asia/Singapore") {
+		t.Errorf("label Asia/Singapore = %q", got)
+	}
+	if _, msg := parseSchedule("2026-12-23", "20:00", "Zona/Ngawur"); msg == "" {
+		t.Error("zona ngawur harus ditolak")
+	}
+	// Label lama tetap jalan.
+	at, msg = parseSchedule("2026-12-23", "20:00", "WIB")
+	if msg != "" || at.Hour() != 13 {
+		t.Errorf("WIB = %v %q, mau 13 UTC", at, msg)
 	}
 }

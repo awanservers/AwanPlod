@@ -256,6 +256,34 @@ func TestValidasiJudulDeskripsiBatasByte(t *testing.T) {
 	}
 	form.Set("description", strings.Repeat("é", 2500)) // tepat 5000 byte
 	mustCreateTask(t, admin, form)
+
+	// Emoji 4 byte: 1250 emoji tepat 5000 byte diterima, +1 byte ditolak.
+	form = validTaskForm("", channelID, "2VideoFileIdPanjang123456")
+	form.Set("description", strings.Repeat("😀", 1250)+"a")
+	resp, body = submitTask(t, admin, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Deskripsi maksimal 5000 byte") {
+		t.Errorf("deskripsi emoji 5004 byte = %d", resp.StatusCode)
+	}
+	form.Set("description", strings.Repeat("😀", 1250))
+	mustCreateTask(t, admin, form)
+
+	// Deskripsi dengan < > ditolak.
+	form = validTaskForm("", channelID, "3VideoFileIdPanjang123456")
+	form.Set("description", "Halo <b>dunia</b>")
+	resp, body = submitTask(t, admin, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Deskripsi tidak boleh mengandung") {
+		t.Errorf("deskripsi < > = %d", resp.StatusCode)
+	}
+
+	// Judul tepat 100 karakter diterima, 101 ditolak.
+	form = validTaskForm("", channelID, "4VideoFileIdPanjang123456")
+	form.Set("title", strings.Repeat("a", 101))
+	resp, body = submitTask(t, admin, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Judul maksimal 100 karakter") {
+		t.Errorf("judul 101 = %d", resp.StatusCode)
+	}
+	form.Set("title", strings.Repeat("a", 100))
+	mustCreateTask(t, admin, form)
 }
 
 func TestJadwalZonaWitaWitKonversiUTC(t *testing.T) {

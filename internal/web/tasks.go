@@ -61,8 +61,9 @@ const (
 	maxDescriptionBytes = 5000
 	maxTags             = 30
 	maxTagRunes         = 100
-	// YouTube membatasi total panjang tag 500 karakter, dan tag
-	// ber-spasi dihitung +2 untuk tanda kutip pembungkusnya.
+	// YouTube membatasi total panjang tag 500 karakter: pemisah
+	// antar tag dihitung 1, tag ber-spasi dihitung +2 untuk tanda
+	// kutip pembungkusnya.
 	maxTagsTotalRunes = 500
 )
 
@@ -110,6 +111,35 @@ var zonaWaktu = map[string]*time.Location{
 	"WIB":  time.FixedZone("WIB", 7*60*60),
 	"WITA": time.FixedZone("WITA", 8*60*60),
 	"WIT":  time.FixedZone("WIT", 9*60*60),
+}
+
+// zonaIANAIndonesia memetakan zona IANA Indonesia ke labelnya.
+var zonaIANAIndonesia = map[string]string{
+	"Asia/Jakarta":   "WIB",
+	"Asia/Pontianak": "WIB",
+	"Asia/Makassar":  "WITA",
+	"Asia/Jayapura":  "WIT",
+}
+
+// locationForZone menyelesaikan label WIB/WITA/WIT atau nama zona
+// IANA dari browser (mis. Asia/Singapore). Jadwal tetap disimpan UTC;
+// zona hanya menentukan cara tanggal+jam input dibaca dan label
+// tampil tanpa JS.
+func locationForZone(zone string) (loc *time.Location, label string, ok bool) {
+	if loc, ok := zonaWaktu[zone]; ok {
+		return loc, zone, true
+	}
+	if zone == "" {
+		return nil, "", false
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return nil, "", false
+	}
+	if label, ok := zonaIANAIndonesia[zone]; ok {
+		return loc, label, true
+	}
+	return loc, zone, true
 }
 
 // driveFileIDPattern adalah bentuk ID file Google Drive: huruf, angka,
@@ -214,6 +244,10 @@ func parseTags(raw string) ([]string, string) {
 	if len(tags) > maxTags {
 		return nil, fmt.Sprintf("Tag maksimal %d buah.", maxTags)
 	}
+	// Pemisah antar tag ikut dihitung YouTube, 1 per pemisah.
+	if len(tags) > 1 {
+		total += len(tags) - 1
+	}
 	if total > maxTagsTotalRunes {
 		return nil, "Total panjang semua tag terlalu panjang untuk YouTube. Kurangi tag."
 	}
@@ -227,9 +261,9 @@ func parseTags(raw string) ([]string, string) {
 // Error berisi pesan siap tampil; lead time diperiksa pemanggil agar
 // pesan "terlalu dekat" bisa dibedakan dari format salah.
 func parseSchedule(date, clock, zone string) (time.Time, string) {
-	loc, ok := zonaWaktu[zone]
+	loc, _, ok := locationForZone(zone)
 	if !ok {
-		return time.Time{}, "Zona waktu harus WIB, WITA, atau WIT."
+		return time.Time{}, "Zona waktu tidak dikenal. Pilih WIB, WITA, atau WIT."
 	}
 	if date == "" || clock == "" {
 		return time.Time{}, "Tanggal dan jam tayang wajib diisi."
@@ -296,6 +330,13 @@ type taskFormView struct {
 	PublishDate       string
 	PublishTime       string
 	Timezone          string
+	// Playlist: mode "" (tanpa), "existing", atau "new".
+	PlaylistMode    string
+	PlaylistID      string
+	PlaylistNewName string
+	PlaylistPrivacy string
+	// TimezoneAuto: form segar, JS boleh menyetel zona dari browser.
+	TimezoneAuto bool
 
 	Channels   []selectOption
 	Categories []categoryOption
@@ -303,6 +344,8 @@ type taskFormView struct {
 	// LockedChannelTitle terisi untuk pengguna: channel terkunci ke
 	// miliknya, tidak ada pilihan channel lain.
 	LockedChannelTitle string
+	// LockedChannelID untuk mengambil daftar playlist pengguna.
+	LockedChannelID string
 	// NoChannelMessage menjelaskan kenapa form belum bisa dipakai
 	// (belum tautkan channel / channel perlu tautkan ulang).
 	NoChannelMessage string
@@ -318,6 +361,7 @@ type taskView struct {
 	StatusClass   string
 	Progress      int
 	PublishWIB    string
+	PublishAtISO  string
 	StudioURL     string
 	ErrorMessage  string
 	CreatedByName string
@@ -331,6 +375,8 @@ type taskDetailView struct {
 	CategoryName         string
 	MadeForKidsLabel     string
 	SyntheticLabel       string
+	PlaylistLabel        string
+	PlaylistStatusLabel  string
 	DriveVideoFileID     string
 	DriveThumbnailFileID string
 	YouTubeVideoID       string
@@ -371,12 +417,11 @@ func taskStatusLabel(status string) (label, class string) {
 
 // formatPublish menampilkan waktu tayang dalam zona berlabel tertentu.
 func formatPublish(t time.Time, zone string) string {
-	loc, ok := zonaWaktu[zone]
+	loc, label, ok := locationForZone(zone)
 	if !ok {
-		loc = zonaWaktu["WIB"]
-		zone = "WIB"
+		loc, label = zonaWaktu["WIB"], "WIB"
 	}
-	return formatTanggalID(t.In(loc)) + " " + zone
+	return formatTanggalID(t.In(loc)) + " " + label
 }
 
 func viewTask(task store.Task) taskView {
@@ -390,6 +435,7 @@ func viewTask(task store.Task) taskView {
 		StatusClass:   class,
 		Progress:      task.ProgressPercent,
 		PublishWIB:    formatPublish(task.PublishAt, "WIB"),
+		PublishAtISO:  task.PublishAt.UTC().Format(time.RFC3339),
 		StudioURL:     task.StudioURL,
 		ErrorMessage:  task.ErrorMessage,
 		CreatedByName: task.CreatedByUsername,
@@ -397,8 +443,8 @@ func viewTask(task store.Task) taskView {
 }
 
 func viewTaskDetail(task store.Task) *taskDetailView {
-	loc := zonaWaktu[task.Timezone]
-	if loc == nil {
+	loc, _, ok := locationForZone(task.Timezone)
+	if !ok {
 		loc = zonaWaktu["WIB"]
 	}
 	local := task.PublishAt.In(loc)
@@ -432,10 +478,22 @@ func viewTaskDetail(task store.Task) *taskDetailView {
 		CanCancel:            canCancel,
 		CanEditSchedule:      canEditSchedule,
 		CanRetry: task.Status == store.TaskFailed ||
-			task.Status == store.TaskNeedsAttention,
+			task.Status == store.TaskNeedsAttention ||
+			(task.Status == store.TaskDone && task.PlaylistStatus == "failed"),
 		ScheduleDate: local.Format("2006-01-02"),
 		ScheduleTime: local.Format("15:04"),
 		ScheduleTZ:   task.Timezone,
+	}
+	if task.PlaylistMode != "" {
+		detail.PlaylistLabel = task.PlaylistTitle
+		switch task.PlaylistStatus {
+		case "done":
+			detail.PlaylistStatusLabel = "Sudah masuk playlist"
+		case "failed":
+			detail.PlaylistStatusLabel = task.PlaylistError
+		default:
+			detail.PlaylistStatusLabel = "Menunggu upload selesai"
+		}
 	}
 	if task.MadeForKids {
 		detail.MadeForKidsLabel = "Ya"
@@ -602,9 +660,11 @@ func (s *Server) formChannels(r *http.Request, user *store.User) (connected []st
 
 func newTaskForm(user *store.User, channels []store.Channel, own *store.Channel) *taskFormView {
 	form := &taskFormView{
-		Timezone:   "WIB",
-		Categories: youtubeCategories,
-		NoChannel:  len(channels) == 0,
+		Timezone:        "WIB",
+		PlaylistPrivacy: "public",
+		TimezoneAuto:    true,
+		Categories:      youtubeCategories,
+		NoChannel:       len(channels) == 0,
 	}
 	for _, ch := range channels {
 		form.Channels = append(form.Channels, selectOption{
@@ -622,6 +682,7 @@ func newTaskForm(user *store.User, channels []store.Channel, own *store.Channel)
 			form.NoChannelMessage = "Channel Anda (" + own.Title + ") sedang tidak terhubung. Tautkan ulang di halaman Channel, baru buat tugas."
 		default:
 			form.LockedChannelTitle = own.Title
+			form.LockedChannelID = strconv.FormatInt(own.ID, 10)
 		}
 	} else if len(channels) == 0 {
 		form.NoChannelMessage = "Belum ada channel YouTube yang terhubung. Tautkan channel dulu di halaman Channel sebelum tugas bisa dibuat."
@@ -641,6 +702,23 @@ func (s *Server) handleNewTaskForm(w http.ResponseWriter, r *http.Request, user 
 	})
 }
 
+// chosenChannel mengembalikan channel tujuan terpilih yang sah untuk
+// pengguna ini, atau nil bila belum/tidak sah.
+func chosenChannel(user *store.User, channels []store.Channel, own *store.Channel, channelID string) *store.Channel {
+	if user.Role != store.RoleAdmin {
+		if own != nil && own.Status == store.StatusConnected {
+			return own
+		}
+		return nil
+	}
+	for i := range channels {
+		if strconv.FormatInt(channels[i].ID, 10) == channelID {
+			return &channels[i]
+		}
+	}
+	return nil
+}
+
 // validateTaskForm memvalidasi semua isian form tugas di server dan
 // mengembalikan masukan siap simpan + error per field (kunci = nama
 // field form). Nilai form dipertahankan apa adanya di formView.
@@ -658,6 +736,13 @@ func (s *Server) validateTaskForm(r *http.Request, user *store.User, channels []
 	form.PublishDate = strings.TrimSpace(r.PostFormValue("publish_date"))
 	form.PublishTime = strings.TrimSpace(r.PostFormValue("publish_time"))
 	form.Timezone = strings.TrimSpace(r.PostFormValue("timezone"))
+	form.PlaylistMode = strings.TrimSpace(r.PostFormValue("playlist_mode"))
+	form.PlaylistID = strings.TrimSpace(r.PostFormValue("playlist_id"))
+	form.PlaylistNewName = strings.TrimSpace(r.PostFormValue("playlist_new_name"))
+	form.PlaylistPrivacy = strings.TrimSpace(r.PostFormValue("playlist_privacy"))
+	if form.PlaylistPrivacy == "" {
+		form.PlaylistPrivacy = "public"
+	}
 	if form.Timezone == "" {
 		form.Timezone = "WIB"
 	}
@@ -756,6 +841,51 @@ func (s *Server) validateTaskForm(r *http.Request, user *store.User, channels []
 		in.ContainsSynthetic = false
 	default:
 		errs["contains_synthetic"] = "Pilih deklarasi konten sintetis/AI: ya atau tidak."
+	}
+
+	// Playlist opsional: tanpa, yang sudah ada (diverifikasi milik
+	// channel tujuan lewat daftar YouTube channel itu), atau baru.
+	switch form.PlaylistMode {
+	case "":
+		// Tanpa playlist.
+	case "existing":
+		if form.PlaylistID == "" {
+			errs["playlist"] = "Pilih playlist yang sudah ada, atau pilih Tanpa playlist."
+		} else if chosen := chosenChannel(user, channels, own, form.ChannelID); chosen == nil {
+			errs["playlist"] = "Pilih channel tujuan dulu sebelum memilih playlist."
+		} else if playlists, err := s.channelPlaylists(r.Context(), *chosen); err != nil {
+			errs["playlist"] = "Daftar playlist channel ini tidak bisa diverifikasi dari YouTube. Pilih Tanpa playlist atau Buat playlist baru, atau coba lagi nanti."
+		} else {
+			found := false
+			for _, pl := range playlists {
+				if pl.ID == form.PlaylistID {
+					found = true
+					in.PlaylistMode = "existing"
+					in.PlaylistID = pl.ID
+					in.PlaylistTitle = pl.Title
+				}
+			}
+			if !found {
+				errs["playlist"] = "Playlist pilihan tidak ada di channel tujuan. Muat ulang daftar playlist lalu pilih lagi."
+			}
+		}
+	case "new":
+		switch {
+		case form.PlaylistNewName == "":
+			errs["playlist"] = "Nama playlist baru wajib diisi."
+		case utf8.RuneCountInString(form.PlaylistNewName) > 150:
+			errs["playlist"] = "Nama playlist maksimal 150 karakter."
+		case strings.ContainsAny(form.PlaylistNewName, "<>"):
+			errs["playlist"] = "Nama playlist tidak boleh mengandung karakter < atau >."
+		case form.PlaylistPrivacy != "public" && form.PlaylistPrivacy != "unlisted" && form.PlaylistPrivacy != "private":
+			errs["playlist"] = "Pilih visibilitas playlist: public, unlisted, atau private."
+		default:
+			in.PlaylistMode = "new"
+			in.PlaylistTitle = form.PlaylistNewName
+			in.PlaylistPrivacy = form.PlaylistPrivacy
+		}
+	default:
+		errs["playlist"] = "Pilihan playlist tidak dikenal."
 	}
 
 	publishAt, scheduleErr := parseSchedule(form.PublishDate, form.PublishTime, form.Timezone)
@@ -921,8 +1051,9 @@ func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request, user *s
 	conflict := func(msg string) {
 		s.renderTaskDetail(w, r, user, task, http.StatusConflict, msg, nil)
 	}
-	if task.Status != store.TaskFailed && task.Status != store.TaskNeedsAttention {
-		conflict("Hanya tugas gagal atau perlu perhatian yang bisa diulangi.")
+	playlistRetry := task.Status == store.TaskDone && task.PlaylistStatus == "failed"
+	if task.Status != store.TaskFailed && task.Status != store.TaskNeedsAttention && !playlistRetry {
+		conflict("Hanya tugas gagal, perlu perhatian, atau yang playlist-nya gagal yang bisa diulangi.")
 		return
 	}
 	if task.ChannelID == 0 {
@@ -938,9 +1069,11 @@ func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request, user *s
 		conflict("Channel tugas ini sedang tidak terhubung. Periksa atau tautkan ulang channel dari halaman Channel, lalu ulangi.")
 		return
 	}
-	if leadErr := scheduleWindowError(task.PublishAt, s.nowTime()); leadErr != "" {
-		conflict("Jadwal tayang tugas ini sudah lewat, kurang dari 60 menit lagi, atau terlalu jauh. Edit jadwal dulu, lalu ulangi.")
-		return
+	if !playlistRetry {
+		if leadErr := scheduleWindowError(task.PublishAt, s.nowTime()); leadErr != "" {
+			conflict("Jadwal tayang tugas ini sudah lewat, kurang dari 60 menit lagi, atau terlalu jauh. Edit jadwal dulu, lalu ulangi.")
+			return
+		}
 	}
 	err = s.store.RetryTask(r.Context(), task.ID, s.nowTime().Add(minLeadTime))
 	if errors.Is(err, store.ErrDuplicateTask) {

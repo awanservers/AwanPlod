@@ -213,3 +213,35 @@ func (s *Store) RequeueTaskForRetry(ctx context.Context, id int64, message strin
 		TaskQueued, message, formatTime(nextAttemptAt), formatTime(now), id)
 	return transitionResult(res, err)
 }
+
+// SavePlaylistID mencatat ID playlist yang baru dibuat worker sebelum
+// item dimasukkan, agar retry tidak membuat playlist dobel.
+func (s *Store) SavePlaylistID(ctx context.Context, id int64, playlistID string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET playlist_id = ?, playlist_status = 'pending',
+			playlist_error = '', attempts = 0, updated_at = ?
+		WHERE id = ? AND status IN `+processingStatuses,
+		playlistID, formatTime(time.Now()), id)
+	return transitionResult(res, err)
+}
+
+// MarkPlaylistDone mencatat video sudah masuk playlist.
+func (s *Store) MarkPlaylistDone(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET playlist_status = 'done', playlist_error = '',
+			attempts = 0, updated_at = ?
+		WHERE id = ? AND status IN `+processingStatuses,
+		formatTime(time.Now()), id)
+	return transitionResult(res, err)
+}
+
+// MarkPlaylistFailed mencatat kegagalan playlist tanpa menggagalkan
+// tugas: video tetap selesai terjadwal, playlist bisa diulangi manual.
+func (s *Store) MarkPlaylistFailed(ctx context.Context, id int64, message string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET playlist_status = 'failed', playlist_error = ?,
+			updated_at = ?
+		WHERE id = ? AND status IN `+processingStatuses,
+		message, formatTime(time.Now()), id)
+	return transitionResult(res, err)
+}

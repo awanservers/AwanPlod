@@ -165,6 +165,14 @@ p { margin: 0 0 0.8rem; }
   margin: 0 auto;
   padding: 1.6rem 2rem 2.5rem;
 }
+/* Panel memakai lebar area konten rata kiri: max-width sempit
+   ter-center membuat sela kiri ratusan px di layar 1920. Halaman
+   publik tetap ter-center; form/tab dibatasi di komponennya. */
+.content .container {
+  max-width: none;
+  margin: 0;
+  padding: 1.5rem 2rem 2.5rem;
+}
 .page-head {
   display: flex;
   align-items: flex-start;
@@ -181,7 +189,7 @@ p { margin: 0 0 0.8rem; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 1.1rem 1.25rem;
+  padding: 1rem 1.25rem;
   margin-top: 1rem;
 }
 .panel-form { max-width: 760px; }
@@ -214,8 +222,17 @@ p { margin: 0 0 0.8rem; }
 .row-actions { flex: 0 0 auto; display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
 .inline-form { display: inline; margin: 0; }
 
-.empty-state { padding: 1.4rem 0 1.1rem; text-align: left; }
-.empty-state p { color: var(--muted); margin: 0 0 0.9rem; }
+/* Empty state ringkas sesuai isi: teks dan CTA sebaris, bukan
+   blok tinggi dengan ruang kosong di bawahnya. */
+.empty-state {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  flex-wrap: wrap;
+  padding: 0.8rem 0 0.25rem;
+  text-align: left;
+}
+.empty-state p { color: var(--muted); margin: 0; }
 
 .badge {
   display: inline-block;
@@ -264,6 +281,9 @@ p { margin: 0 0 0.8rem; }
 .field-error { display: block; color: var(--danger); font-size: 0.9rem; font-weight: 500; margin-top: 0.35rem; }
 .field-note { display: block; color: var(--muted); font-size: 0.88rem; font-weight: 400; margin-top: 0.35rem; }
 .char-count { color: var(--muted); font-size: 0.85rem; font-weight: 400; float: right; font-variant-numeric: tabular-nums; }
+.char-count.warn { color: #FDE68A; }
+.char-count.over { color: var(--danger); font-weight: 700; }
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); }
 
 input[type="text"], input[type="password"], input[type="date"],
 input[type="time"], input[type="file"], select, textarea {
@@ -453,6 +473,13 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .error-page p { color: var(--muted); }
 
 /* ---------- Tab ---------- */
+/* Menu ber-tab isinya form/daftar pendek: dibatasi rata kiri agar
+   panelnya tidak melebar kosong di layar lebar. Tab di dalam
+   panel-form (Tugas Baru) sudah lebih sempit dari batas ini. */
+.tabs { max-width: 960px; }
+/* Detail tugas tanpa tab (sudah selesai): panel rincian dibatasi
+   sama, tidak melebar kosong mengikuti area konten. */
+#panel-rincian { max-width: 960px; }
 .tabs .tablist { display: none; }
 .tabs.tabs-ready .tablist {
   display: flex;
@@ -492,6 +519,17 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
   text-align: center;
 }
 .tabs .tabpanel[hidden] { display: none; }
+/* Navigasi wizard Tugas Baru: hanya tampil bila JS jalan (tanpa JS
+   semua panel tampil dan submit di panel akhir tetap bisa dipakai).
+   Kembali kiri, Lanjut/submit kanan. */
+.wizard-nav { display: none; }
+.tabs-ready .wizard-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.2rem;
+}
+.wizard-nav .wizard-next { margin-left: auto; }
 .tabs > section.panel { margin-top: 0; }
 .tabs section.panel { border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
 
@@ -515,7 +553,7 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
   .side-nav a { white-space: nowrap; min-height: 44px; padding: 0.45rem 0.65rem; }
   .side-foot { margin: 0 0 0 auto; border-top: none; padding: 0; }
   .profile-text { display: none; }
-  .container { padding: 1.2rem 1rem 2rem; }
+  .container, .content .container { padding: 1.2rem 1rem 2rem; }
   .btn, input[type="text"], input[type="password"], input[type="date"],
   input[type="time"], input[type="file"], select, label.choice { min-height: 44px; }
   .btn-sm { min-height: 44px; }
@@ -537,4 +575,17 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
   .btn:active { transform: none; }
+}
+
+/* Jam sekarang kanan atas area konten, zona browser. */
+.panel-clock {
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0.6rem;
+  min-height: 1.2em;
+}
+@media (max-width: 640px) {
+  .panel-clock { font-size: 0.78rem; }
 }

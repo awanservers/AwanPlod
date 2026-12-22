@@ -105,6 +105,18 @@ type Task struct {
 	FinishedAt      time.Time
 	SyncedPublishAt time.Time // publishAt terakhir yang dikirim ke YouTube; nol = belum
 	ThumbnailDone   bool
+
+	// Playlist pilihan pembuat tugas (migrasi v9). Mode "" tanpa
+	// playlist, "existing" playlist yang sudah ada, "new" buat baru
+	// bernama PlaylistTitle dengan PlaylistPrivacy. Status
+	// ""/pending/done/failed; PlaylistID terisi untuk existing dan
+	// sesudah playlist baru berhasil dibuat worker.
+	PlaylistMode    string
+	PlaylistID      string
+	PlaylistTitle   string
+	PlaylistPrivacy string
+	PlaylistStatus  string
+	PlaylistError   string
 }
 
 // NewTask adalah masukan pembuatan tugas yang sudah divalidasi lapisan web.
@@ -123,6 +135,10 @@ type NewTask struct {
 	PublishAt                 time.Time
 	Timezone                  string
 	CreatedBy                 int64
+	PlaylistMode              string
+	PlaylistID                string
+	PlaylistTitle             string
+	PlaylistPrivacy           string
 }
 
 const taskColumns = `t.id, t.channel_id, t.youtube_channel_id, t.channel_title, t.owner_user_id,
@@ -134,7 +150,8 @@ const taskColumns = `t.id, t.channel_id, t.youtube_channel_id, t.channel_title, 
 	t.created_by, COALESCE(u.username, ''), t.created_at, t.updated_at,
 	t.upload_offset, t.drive_size, t.drive_mime, t.drive_md5, t.attempts,
 	t.next_attempt_at, t.started_at, t.finished_at, t.synced_publish_at,
-	t.thumbnail_done`
+	t.thumbnail_done, t.playlist_mode, t.playlist_id, t.playlist_title,
+	t.playlist_privacy, t.playlist_status, t.playlist_error`
 
 const taskFrom = ` FROM tasks t LEFT JOIN users u ON u.id = t.created_by`
 
@@ -154,7 +171,9 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 		&created, &updated,
 		&task.UploadOffset, &task.DriveSize, &task.DriveMime, &task.DriveMD5,
 		&task.Attempts, &nextAttempt, &started, &finished, &synced,
-		&thumbnailDone)
+		&thumbnailDone, &task.PlaylistMode, &task.PlaylistID,
+		&task.PlaylistTitle, &task.PlaylistPrivacy, &task.PlaylistStatus,
+		&task.PlaylistError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}
@@ -209,10 +228,14 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 			drive_thumbnail_file_id, drive_thumbnail_resource_key,
 			title, description, tags, category_id, made_for_kids,
 			contains_synthetic, publish_at, timezone, status,
-			progress_percent, created_by, created_at, updated_at)
+			progress_percent, created_by, created_at, updated_at,
+			playlist_mode, playlist_id, playlist_title, playlist_privacy,
+			playlist_status)
 		SELECT c.id, c.youtube_channel_id, c.title,
 			COALESCE(c.owner_user_id, ?),
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?,
+			?, ?, ?, ?,
+			CASE WHEN ? = '' THEN '' ELSE 'pending' END
 		FROM channels c
 		WHERE c.id = ? AND c.status = ?`,
 		in.CreatedBy, in.DriveVideoFileID, in.DriveVideoResourceKey,
@@ -220,7 +243,8 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 		in.Title, in.Description, string(tagsJSON), in.CategoryID,
 		boolInt(in.MadeForKids), boolInt(in.ContainsSynthetic),
 		formatTime(in.PublishAt), in.Timezone, TaskQueued, in.CreatedBy,
-		now, now, in.ChannelID, StatusConnected)
+		now, now, in.PlaylistMode, in.PlaylistID, in.PlaylistTitle,
+		in.PlaylistPrivacy, in.PlaylistMode, in.ChannelID, StatusConnected)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return Task{}, ErrDuplicateTask
@@ -392,9 +416,15 @@ func (s *Store) RetryTask(ctx context.Context, id int64, earliestPublishAt time.
 		UPDATE tasks SET status = ?, progress_percent = `+retryProgressExpr+`,
 			error_message = '', attempts = 0, next_attempt_at = NULL,
 			finished_at = NULL, updated_at = ?
-		WHERE id = ? AND status IN ('gagal', 'perlu_perhatian')
+		WHERE id = ? AND (status IN ('gagal', 'perlu_perhatian')
+				OR (status = 'selesai' AND playlist_status = 'failed'))
 			AND channel_id IS NOT NULL
-			AND publish_at >= ?
+			AND (publish_at >= ?
+				-- Selesai + playlist gagal: jadwal lewat tidak
+				-- memblokir, yang diulang hanya playlist.
+				-- Perlu perhatian ber-video tetap wajib
+				-- perbaiki jadwal dulu.
+				OR (status = 'selesai' AND playlist_status = 'failed'))
 			AND (owner_user_id IS NULL OR EXISTS (
 				SELECT 1 FROM users WHERE users.id = tasks.owner_user_id
 					AND users.active = 1))
@@ -425,7 +455,7 @@ func (s *Store) RetryTask(ctx context.Context, id int64, earliestPublishAt time.
 	if err != nil {
 		return err
 	}
-	if status != TaskFailed && status != TaskNeedsAttention {
+	if status != TaskFailed && status != TaskNeedsAttention && status != TaskDone {
 		return ErrTaskState
 	}
 	return ErrTaskNotEligible

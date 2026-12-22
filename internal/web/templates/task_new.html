@@ -7,7 +7,7 @@
 <section class="panel panel-form">
   <form method="post" action="/tugas" class="form-stack">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <div class="tabs" data-tabs>
+    <div class="tabs" data-tabs data-wizard>
         <div class="tablist" role="tablist" aria-label="Kelompok isian tugas">
           <button type="button" role="tab" id="tab-file" aria-controls="panel-file" aria-selected="true" data-tab="file">Channel &amp; File</button>
           <button type="button" role="tab" id="tab-metadata" aria-controls="panel-metadata" aria-selected="false" data-tab="metadata">Metadata</button>
@@ -15,7 +15,7 @@
         </div>
         <div class="tabpanel" role="tabpanel" id="panel-file" aria-labelledby="tab-file" data-tabpanel="file" tabindex="0">
 
-    <label class="field">Channel YouTube tujuan <span class="req" aria-hidden="true">*</span>
+    <label class="field">Channel tujuan <span class="req" aria-hidden="true">*</span>
       {{if .Form.LockedChannelTitle}}
       <input type="text" value="{{.Form.LockedChannelTitle}}" readonly aria-label="Channel tujuan (terkunci ke channel akun Anda)">
       <span class="field-note">Terkunci ke channel milik akun Anda.</span>
@@ -30,36 +30,41 @@
       {{with index .FieldErrors "channel_id"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
-    <label class="field">Link Google Drive video <span class="req" aria-hidden="true">*</span>
+    <label class="field">Video (link Google Drive) <span class="req" aria-hidden="true">*</span>
       <input type="text" name="drive_video" value="{{.Form.DriveVideo}}" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/file/d/.../view" required{{if .Form.NoChannel}} disabled{{end}}>
-      <span class="field-note">File wajib dibagikan sebagai <strong>Siapa saja yang memiliki link</strong>.</span>
+      <span class="field-note">File wajib diset <strong>Siapa saja yang memiliki link</strong>.</span>
       {{with index .FieldErrors "drive_video"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
-    <label class="field">Link Google Drive thumbnail (opsional)
+    <label class="field">Thumbnail (opsional)
       <input type="text" name="drive_thumbnail" value="{{.Form.DriveThumbnail}}" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/file/d/.../view"{{if .Form.NoChannel}} disabled{{end}}>
+      <span class="field-note">Tempel link Google Drive gambar thumbnail. Kosongkan kalau tidak pakai thumbnail.</span>
       {{with index .FieldErrors "drive_thumbnail"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
-
+    <div class="wizard-nav">
+      <button type="button" class="btn btn-primary wizard-next" data-wizard-next{{if .Form.NoChannel}} disabled{{end}}>Lanjut</button>
+    </div>
         </div>
         <div class="tabpanel" role="tabpanel" id="panel-metadata" aria-labelledby="tab-metadata" data-tabpanel="metadata" tabindex="0">
-    <label class="field">Judul video <span class="req" aria-hidden="true">*</span>
-      <span class="char-count" data-char-count="title">0/100</span>
-      <input type="text" name="title" id="title" value="{{.Form.Title}}" maxlength="100" required{{if .Form.NoChannel}} disabled{{end}}>
+    <label class="field">Judul <span class="req" aria-hidden="true">*</span>
+      <span class="char-count" data-counter="title" data-counter-max="100">0/100</span>
+      <input type="text" name="title" id="title" value="{{.Form.Title}}" required{{if .Form.NoChannel}} disabled{{end}}>
       {{with index .FieldErrors "title"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
-    <label class="field">Deskripsi video
-      <textarea name="description" rows="5"{{if .Form.NoChannel}} disabled{{end}}>{{.Form.Description}}</textarea>
+    <label class="field">Deskripsi
+      <span class="char-count" data-counter="description" data-counter-max="5000" data-counter-unit=" byte">0/5000 byte</span>
+      <textarea name="description" id="description" rows="5"{{if .Form.NoChannel}} disabled{{end}}>{{.Form.Description}}</textarea>
       {{with index .FieldErrors "description"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
     <label class="field">Tag (pisahkan dengan koma)
-      <input type="text" name="tags" value="{{.Form.Tags}}" placeholder="musik santai, instrumental, hujan"{{if .Form.NoChannel}} disabled{{end}}>
+      <span class="char-count" data-counter="tags" data-counter-max="500">0/500</span>
+      <input type="text" name="tags" id="tags" value="{{.Form.Tags}}" placeholder="musik santai, instrumental, hujan"{{if .Form.NoChannel}} disabled{{end}}>
       {{with index .FieldErrors "tags"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
-    <label class="field">Kategori video <span class="req" aria-hidden="true">*</span>
+    <label class="field">Kategori <span class="req" aria-hidden="true">*</span>
       <select name="category_id" required{{if .Form.NoChannel}} disabled{{end}}>
         <option value="">Pilih kategori</option>
         {{range .Form.Categories}}<option value="{{.ID}}"{{if eq .ID $.Form.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -67,21 +72,55 @@
       {{with index .FieldErrors "category_id"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
+    <fieldset class="choice-group" data-playlist{{if .Form.LockedChannelID}} data-locked-channel-id="{{.Form.LockedChannelID}}"{{end}}>
+      <legend>Playlist (opsional)</legend>
+      <div class="choice-row">
+        <label class="choice"><input type="radio" name="playlist_mode" value=""{{if eq .Form.PlaylistMode ""}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Tanpa playlist</label>
+        <label class="choice"><input type="radio" name="playlist_mode" value="existing"{{if eq .Form.PlaylistMode "existing"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Playlist yang sudah ada</label>
+        <label class="choice"><input type="radio" name="playlist_mode" value="new"{{if eq .Form.PlaylistMode "new"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Buat playlist baru</label>
+      </div>
+      <div data-playlist-existing>
+        <label class="field">Pilih playlist
+          <select name="playlist_id" id="playlist_id" data-selected="{{.Form.PlaylistID}}"{{if .Form.NoChannel}} disabled{{end}}>
+            <option value="">Pilih playlist</option>
+          </select>
+          <span class="field-note" data-playlist-note>Daftar playlist channel tujuan dimuat otomatis.</span>
+        </label>
+      </div>
+      <div data-playlist-new>
+        <label class="field">Nama playlist baru
+          <span class="char-count" data-counter="playlist_new_name" data-counter-max="150">0/150</span>
+          <input type="text" name="playlist_new_name" id="playlist_new_name" value="{{.Form.PlaylistNewName}}" placeholder="Mis. Musik Santai 2026"{{if .Form.NoChannel}} disabled{{end}}>
+        </label>
+        <label class="field">Visibilitas playlist
+          <select name="playlist_privacy"{{if .Form.NoChannel}} disabled{{end}}>
+            <option value="public"{{if eq .Form.PlaylistPrivacy "public"}} selected{{end}}>Public (terlihat semua orang)</option>
+            <option value="unlisted"{{if eq .Form.PlaylistPrivacy "unlisted"}} selected{{end}}>Unlisted (hanya yang punya link)</option>
+            <option value="private"{{if eq .Form.PlaylistPrivacy "private"}} selected{{end}}>Private (hanya channel ini)</option>
+          </select>
+        </label>
+      </div>
+      {{with index .FieldErrors "playlist"}}<span class="field-error">{{.}}</span>{{end}}
+    </fieldset>
+    <div class="wizard-nav">
+      <button type="button" class="btn" data-wizard-back>Kembali</button>
+      <button type="button" class="btn btn-primary wizard-next" data-wizard-next{{if .Form.NoChannel}} disabled{{end}}>Lanjut</button>
+    </div>
         </div>
         <div class="tabpanel" role="tabpanel" id="panel-jadwal" aria-labelledby="tab-jadwal" data-tabpanel="jadwal" tabindex="0">
     <fieldset class="choice-group">
-      <legend>Dibuat untuk anak-anak (made for kids)? <span class="req" aria-hidden="true">*</span></legend>
+      <legend>Video ini dibuat untuk anak-anak (made for kids)? <span class="req" aria-hidden="true">*</span></legend>
       <div class="choice-row">
-        <label class="choice"><input type="radio" name="made_for_kids" value="ya"{{if eq .Form.MadeForKids "ya"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Ya</label>
+        <label class="choice"><input type="radio" name="made_for_kids" value="ya" required{{if eq .Form.MadeForKids "ya"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Ya</label>
         <label class="choice"><input type="radio" name="made_for_kids" value="tidak"{{if eq .Form.MadeForKids "tidak"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Tidak</label>
       </div>
       {{with index .FieldErrors "made_for_kids"}}<span class="field-error">{{.}}</span>{{end}}
     </fieldset>
 
     <fieldset class="choice-group">
-      <legend>Mengandung konten sintetis / hasil AI? <span class="req" aria-hidden="true">*</span></legend>
+      <legend>Ada konten buatan AI (konten sintetis)? <span class="req" aria-hidden="true">*</span></legend>
       <div class="choice-row">
-        <label class="choice"><input type="radio" name="contains_synthetic" value="ya"{{if eq .Form.ContainsSynthetic "ya"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Ya</label>
+        <label class="choice"><input type="radio" name="contains_synthetic" value="ya" required{{if eq .Form.ContainsSynthetic "ya"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Ya</label>
         <label class="choice"><input type="radio" name="contains_synthetic" value="tidak"{{if eq .Form.ContainsSynthetic "tidak"}} checked{{end}}{{if .Form.NoChannel}} disabled{{end}}> Tidak</label>
       </div>
       {{with index .FieldErrors "contains_synthetic"}}<span class="field-error">{{.}}</span>{{end}}
@@ -97,7 +136,7 @@
           <input type="time" name="publish_time" value="{{.Form.PublishTime}}" required{{if .Form.NoChannel}} disabled{{end}}>
         </label>
         <label class="field">Zona waktu
-          <select name="timezone"{{if .Form.NoChannel}} disabled{{end}}>
+          <select name="timezone"{{if .Form.TimezoneAuto}} data-browser-tz{{end}}{{if .Form.NoChannel}} disabled{{end}}>
             <option value="WIB"{{if eq .Form.Timezone "WIB"}} selected{{end}}>WIB (UTC+7)</option>
             <option value="WITA"{{if eq .Form.Timezone "WITA"}} selected{{end}}>WITA (UTC+8)</option>
             <option value="WIT"{{if eq .Form.Timezone "WIT"}} selected{{end}}>WIT (UTC+9)</option>
@@ -107,10 +146,12 @@
       <span class="field-note">Minimal 60 menit dari sekarang. Video diupload private, tayang otomatis pada jadwal ini.</span>
       {{with index .FieldErrors "jadwal"}}<span class="field-error">{{.}}</span>{{end}}
     </fieldset>
-
+    <div class="wizard-nav">
+      <button type="button" class="btn" data-wizard-back>Kembali</button>
+      <button type="submit" class="btn btn-primary wizard-next"{{if .Form.NoChannel}} disabled{{end}}>Buat Tugas Terjadwal</button>
+    </div>
         </div>
     </div>
-    <button type="submit" class="btn btn-primary"{{if .Form.NoChannel}} disabled{{end}}>Buat Tugas Terjadwal</button>
   </form>
 </section>
 {{template "foot" .}}

@@ -53,6 +53,7 @@
 </header>
 <main class="container">
 {{end}}
+{{if .User}}<div class="panel-clock" data-clock aria-label="Jam sekarang"></div>{{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{end}}
 {{define "foot"}}

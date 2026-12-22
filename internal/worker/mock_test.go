@@ -84,6 +84,11 @@ type mockGoogle struct {
 	updateBody       map[string]any
 	videoID          string
 	sessionURIs      []string
+	// Playlist.
+	playlistCreateCount int
+	playlistAddCount    int
+	playlistItems       map[string]map[string]bool
+	playlistAddFail     bool
 }
 
 func newMockGoogle(video []byte) *mockGoogle {
@@ -97,6 +102,7 @@ func newMockGoogle(video []byte) *mockGoogle {
 		tokenCount:    map[string]int{},
 		sessions:      map[string]*mockSession{},
 		videoID:       "videoHasil123",
+		playlistItems: map[string]map[string]bool{},
 	}
 }
 
@@ -121,6 +127,35 @@ func (m *mockGoogle) handler() http.HandlerFunc {
 			m.handleSessionPUT(w, r)
 		case r.URL.Path == "/upload/youtube/v3/thumbnails/set":
 			m.handleThumbnailSet(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/youtube/v3/playlists":
+			m.playlistCreateCount++
+			fmt.Fprintf(w, `{"id":"PLbaru%d"}`, m.playlistCreateCount)
+		case r.Method == http.MethodGet && r.URL.Path == "/youtube/v3/playlistItems":
+			items := []map[string]any{}
+			if m.playlistItems[r.URL.Query().Get("playlistId")][r.URL.Query().Get("videoId")] {
+				items = append(items, map[string]any{"id": "item1"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case r.Method == http.MethodPost && r.URL.Path == "/youtube/v3/playlistItems":
+			if m.playlistAddFail {
+				writeGoogleError(w, http.StatusForbidden, "playlistForbidden")
+				return
+			}
+			var body struct {
+				Snippet struct {
+					PlaylistID string `json:"playlistId"`
+					ResourceID struct {
+						VideoID string `json:"videoId"`
+					} `json:"resourceId"`
+				} `json:"snippet"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			m.playlistAddCount++
+			if m.playlistItems[body.Snippet.PlaylistID] == nil {
+				m.playlistItems[body.Snippet.PlaylistID] = map[string]bool{}
+			}
+			m.playlistItems[body.Snippet.PlaylistID][body.Snippet.ResourceID.VideoID] = true
+			fmt.Fprint(w, `{"id":"itemBaru"}`)
 		case r.Method == http.MethodPut && r.URL.Path == "/youtube/v3/videos":
 			m.updateCount++
 			body, _ := io.ReadAll(r.Body)

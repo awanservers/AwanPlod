@@ -226,6 +226,9 @@ type outcomeKind int
 
 const (
 	outcomeDone outcomeKind = iota
+	// outcomeDoneWarning: tugas selesai, tetapi ada catatan yang
+	// harus terlihat (playlist gagal dimasukkan).
+	outcomeDoneWarning
 	// outcomeNone: status akhir sudah tercatat di tempat lain
 	// (mis. video tercatat sesudah pembatalan → perlu_perhatian).
 	outcomeNone
@@ -276,10 +279,13 @@ func (w *Worker) applyOutcome(ctx context.Context, task store.Task, terr *taskEr
 	var err error
 	logAction, logMessage := "", ""
 	switch {
-	case terr == nil:
+	case terr == nil || terr.kind == outcomeDoneWarning:
 		err = w.store.MarkTaskDone(recordCtx, task.ID, now)
 		logAction = "tugas_selesai"
 		logMessage = fmt.Sprintf("Upload %q selesai, terjadwal di YouTube.", task.Title)
+		if terr != nil && terr.msg != "" {
+			logMessage += " " + terr.msg
+		}
 		w.opts.Logger.Printf("worker: tugas %d selesai, terjadwal di YouTube", task.ID)
 	case terr.kind == outcomeNone, terr.kind == outcomeCancelled:
 		w.opts.Logger.Printf("worker: tugas %d berhenti (dibatalkan/sudah tercatat)", task.ID)
@@ -1127,11 +1133,92 @@ func (w *Worker) finalize(ctx context.Context, task store.Task, channelSrc *toke
 			return terr
 		}
 	}
+	// Playlist terakhir: kegagalannya tidak menggagalkan upload.
+	playlistWarning := w.installPlaylist(ctx, task, channelSrc)
 	if mayHaveAired {
-		return attentionf("Video sudah terupload dan jadwalnya sekarang sudah disinkronkan ke jadwal tugas, tetapi %s Periksa YouTube Studio; bila sudah aman, ulangi tugas ini untuk menandainya selesai.",
+		terr := attentionf("Video sudah terupload dan jadwalnya sekarang sudah disinkronkan ke jadwal tugas, tetapi %s Periksa YouTube Studio; bila sudah aman, ulangi tugas ini untuk menandainya selesai.",
 			lowerFirst(w.oldScheduleClause(task)))
+		if playlistWarning != "" {
+			appendWarning(terr, playlistWarning)
+		}
+		return terr
+	}
+	if playlistWarning != "" {
+		return &taskError{kind: outcomeDoneWarning, msg: playlistWarning}
 	}
 	return nil
+}
+
+// installPlaylist memasukkan video ke playlist pilihan tugas.
+// Mengembalikan "" bila berhasil/tidak ada playlist, atau pesan
+// peringatan bila gagal (tugas tetap selesai; bisa diulangi manual
+// dari detail tugas). Idempoten: playlist baru yang sudah dibuat
+// ID-nya tersimpan sebelum item dimasukkan, dan keberadaan video
+// di playlist dicek dulu sebelum insert.
+func (w *Worker) installPlaylist(ctx context.Context, task store.Task, channelSrc *tokenSource) string {
+	if task.PlaylistMode == "" || task.PlaylistStatus == "done" {
+		return ""
+	}
+	fail := func(msg string) string {
+		warning := fmt.Sprintf("Video selesai terjadwal, tetapi gagal masuk playlist %q: %s Ulangi tugas ini dari halaman detail untuk mencoba lagi playlist-nya; video tidak diupload ulang.", task.PlaylistTitle, msg)
+		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if err := w.store.MarkPlaylistFailed(recordCtx, task.ID, warning); err != nil {
+			w.opts.Logger.Printf("worker: mencatat kegagalan playlist tugas %d gagal: %v", task.ID, err)
+		}
+		if err := w.store.LogActivity(recordCtx, store.ActivityEntry{
+			UserID: task.OwnerUserID, ActorLabel: "worker",
+			Action: "playlist_gagal", Message: warning,
+			TaskID: task.ID, ChannelID: task.ChannelID,
+		}); err != nil {
+			w.opts.Logger.Printf("worker: mencatat log playlist tugas %d gagal: %v", task.ID, err)
+		}
+		return warning
+	}
+	playlistID := task.PlaylistID
+	if task.PlaylistMode == "new" && playlistID == "" {
+		id, err := call(ctx, channelSrc, func(callCtx context.Context, token string) (string, error) {
+			return w.google.CreatePlaylist(callCtx, token, task.PlaylistTitle, task.PlaylistPrivacy)
+		})
+		if err != nil {
+			return fail(err.Error())
+		}
+		playlistID = id
+		if err := w.store.SavePlaylistID(ctx, task.ID, playlistID); err != nil {
+			return fail("Playlist sudah dibuat di YouTube tetapi AwanPlod gagal mencatatnya.")
+		}
+	}
+	if playlistID == "" {
+		return fail("Playlist tujuan tidak tercatat.")
+	}
+	contains, err := call(ctx, channelSrc, func(callCtx context.Context, token string) (bool, error) {
+		return w.google.PlaylistContainsVideo(callCtx, token, playlistID, task.YouTubeVideoID)
+	})
+	if err != nil {
+		return fail(err.Error())
+	}
+	if !contains {
+		_, err = call(ctx, channelSrc, func(callCtx context.Context, token string) (struct{}, error) {
+			return struct{}{}, w.google.AddVideoToPlaylist(callCtx, token, playlistID, task.YouTubeVideoID)
+		})
+		if err != nil {
+			return fail(err.Error())
+		}
+	}
+	if err := w.store.MarkPlaylistDone(ctx, task.ID); err != nil {
+		return fail("Video sudah masuk playlist tetapi AwanPlod gagal mencatatnya.")
+	}
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if err := w.store.LogActivity(recordCtx, store.ActivityEntry{
+		UserID: task.OwnerUserID, ActorLabel: "worker",
+		Action:  "playlist_selesai",
+		Message: fmt.Sprintf("Video %q masuk playlist %q.", task.Title, task.PlaylistTitle),
+		TaskID:  task.ID, ChannelID: task.ChannelID,
+	}); err != nil {
+		w.opts.Logger.Printf("worker: mencatat log playlist tugas %d gagal: %v", task.ID, err)
+	}
+	return ""
 }
 
 // oldScheduleClause menjelaskan keadaan jadwal lama yang masih

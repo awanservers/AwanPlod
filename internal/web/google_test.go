@@ -39,6 +39,8 @@ type mockGoogle struct {
 	refreshScope        *string
 	rotatedRefreshToken string // refresh_token baru pada grant refresh_token; kosong = tidak rotasi
 	channels            []googleapi.Channel
+	playlists           []googleapi.Playlist
+	playlistsFail       bool
 	revokedTokens       []string
 	// privateFileIDs: file link berbagi yang menjawab halaman HTML
 	// login di endpoint usercontent (link belum anyone-with-link).
@@ -99,6 +101,21 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 				items = append(items, map[string]any{
 					"id":      ch.ID,
 					"snippet": map[string]any{"title": ch.Title},
+				})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case "/youtube/playlists":
+			if mock.playlistsFail {
+				w.WriteHeader(http.StatusInternalServerError)
+				io.WriteString(w, `{"error":{"code":500,"errors":[{"reason":"backendError"}]}}`)
+				return
+			}
+			items := []map[string]any{}
+			for _, pl := range mock.playlists {
+				items = append(items, map[string]any{
+					"id":      pl.ID,
+					"snippet": map[string]any{"title": pl.Title},
+					"status":  map[string]any{"privacyStatus": pl.Privacy},
 				})
 			}
 			json.NewEncoder(w).Encode(map[string]any{"items": items})

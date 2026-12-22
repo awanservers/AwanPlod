@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // zona IANA browser di binary Alpine tanpa tzdata sistem
 
 	"github.com/awanservers/AwanPlod/internal/auth"
 	"github.com/awanservers/AwanPlod/internal/googleapi"
@@ -162,6 +163,7 @@ func New(st *store.Store, secret []byte, opts Options) (*Server, error) {
 	mux.HandleFunc("POST /tugas/{id}/ulangi", s.requireAuth(s.handleRetryTask))
 	mux.HandleFunc("POST /tugas/{id}/jadwal", s.requireAuth(s.handleEditTaskSchedule))
 	mux.HandleFunc("GET /api/tugas", s.requireAuth(s.handleTasksJSON))
+	mux.HandleFunc("GET /api/channel/{id}/playlists", s.requireAuth(s.handleChannelPlaylists))
 	// Pengaturan kredensial, menu Pengguna, putus channel: admin saja.
 	admin := func(next func(http.ResponseWriter, *http.Request, *store.User)) http.HandlerFunc {
 		return s.requireRole(store.RoleAdmin, next)
