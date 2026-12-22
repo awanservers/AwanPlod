@@ -5,7 +5,7 @@
 #
 # Panel hanya bind ke localhost: akses publik lewat reverse proxy
 # (Caddy/Nginx/Cloudflare Tunnel) di host yang sama yang mengurus TLS
-# untuk awanplod.awanservers.com — lihat README bagian Deploy.
+# untuk example.com — lihat README bagian Deploy.
 services:
   awanplod:
     build: .
@@ -21,9 +21,9 @@ services:
       # JANGAN diganti sesudah channel/Drive tertaut (lihat README).
       AWANPLOD_SECRET: ${AWANPLOD_SECRET:?isi AWANPLOD_SECRET di file .env}
       # Pin origin publik: Redirect URI OAuth selalu
-      # https://awanplod.awanservers.com/oauth/callback, tidak
+      # https://example.com/oauth/callback, tidak
       # mengikuti Host request yang datang.
-      AWANPLOD_PUBLIC_ORIGIN: ${AWANPLOD_PUBLIC_ORIGIN:-https://awanplod.awanservers.com}
+      AWANPLOD_PUBLIC_ORIGIN: ${AWANPLOD_PUBLIC_ORIGIN:-https://example.com}
       # Benar HANYA karena satu-satunya jalan masuk adalah reverse
       # proxy tepercaya di host ini (port bind localhost). Bila panel
       # diakses langsung tanpa proxy, set "false".
