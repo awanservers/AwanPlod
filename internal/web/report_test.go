@@ -191,9 +191,19 @@ func TestLaporanPagination(t *testing.T) {
 	if strings.Count(body, "Hujan Nomor") != 25 {
 		t.Errorf("halaman 1 memuat %d video, mau 25", strings.Count(body, "Hujan Nomor"))
 	}
+	if !strings.Contains(body, `<td class="row-no">1</td>`) ||
+		!strings.Contains(body, `<td class="row-no">25</td>`) {
+		t.Errorf("nomor urut halaman 1 harus 1..25:\n%s", body)
+	}
 	_, body = op.do(http.MethodGet, "/laporan?halaman=2", nil)
 	if strings.Count(body, "Hujan Nomor") != 5 || !strings.Contains(body, "Halaman 2 dari 2") {
 		t.Errorf("halaman 2 salah:\n%s", body)
+	}
+	// Nomor urut lanjut antar halaman, bukan reset.
+	if !strings.Contains(body, `<td class="row-no">26</td>`) ||
+		!strings.Contains(body, `<td class="row-no">30</td>`) ||
+		strings.Contains(body, `<td class="row-no">1</td>`) {
+		t.Errorf("nomor urut halaman 2 harus 26..30:\n%s", body)
 	}
 	_, body = op.do(http.MethodGet, "/laporan?halaman=99", nil)
 	if !strings.Contains(body, "Halaman 2 dari 2") {

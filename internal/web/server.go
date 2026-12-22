@@ -120,7 +120,10 @@ type Server struct {
 
 // New membuat Server dengan routing lengkap.
 func New(st *store.Store, secret []byte, opts Options) (*Server, error) {
-	tmpl, err := template.ParseFS(templatesFS, "templates/*.html")
+	tmpl, err := template.New("").Funcs(template.FuncMap{
+		// add untuk nomor urut daftar: Start halaman + indeks baris.
+		"add": func(a, b int) int { return a + b },
+	}).ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("memuat template: %w", err)
 	}

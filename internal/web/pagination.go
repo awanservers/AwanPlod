@@ -15,6 +15,9 @@ type pageView struct {
 	Page    int
 	Pages   int
 	Total   int
+	// Start adalah nomor urut global baris pertama halaman ini
+	// (halaman 2 mulai 26), untuk kolom No. daftar.
+	Start   int
 	PrevURL string
 	NextURL string
 }
@@ -58,7 +61,7 @@ func paginate[T any](items []T, page int) ([]T, int, int) {
 // saat ini (filter terjaga), mengganti parameter halaman saja.
 // fragment opsional (mis. "#tab=stok") ditempel di akhir URL.
 func pageNav(r *http.Request, path, param string, page, pages, total int, fragment string) pageView {
-	view := pageView{Page: page, Pages: pages, Total: total}
+	view := pageView{Page: page, Pages: pages, Total: total, Start: (page-1)*pageSize + 1}
 	build := func(target int) string {
 		q := url.Values{}
 		for key, values := range r.URL.Query() {

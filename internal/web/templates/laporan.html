@@ -51,6 +51,7 @@
       <table class="report-table">
         <thead>
           <tr>
+            <th scope="col" class="row-no-col">No.</th>
             <th scope="col">Video</th>
             <th scope="col">Tayang</th>
             <th scope="col" class="num">Views</th>
@@ -62,8 +63,9 @@
           </tr>
         </thead>
         <tbody>
-          {{range .Rows}}
+          {{$start := .Page.Start}}{{range $i, $row := .Rows}}
           <tr>
+            <td class="row-no">{{add $start $i}}</td>
             <td class="report-title"><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a></td>
             <td class="nowrap"><span data-publish-at="{{.PublishedAt}}"></span></td>
             <td class="num">{{.Views}}</td>
@@ -85,9 +87,10 @@
   <section class="panel tabpanel" role="tabpanel" id="panel-stok" aria-labelledby="tab-stok" data-tabpanel="stok" tabindex="0">
     {{if .Stock}}
     <p class="result-count">{{.StockCount}} video terjadwal.</p>
-    <ul class="rows">
-      {{range .Stock}}
+    <ul class="rows stock-rows">
+      {{$start := .StockPage.Start}}{{range $i, $row := .Stock}}
       <li class="row">
+        <span class="row-no">{{add $start $i}}</span>
         <div class="row-main">
           <span class="row-title"><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a></span>
           <div class="row-meta">Tayang <span data-publish-at="{{.PublishAt}}"></span></div>

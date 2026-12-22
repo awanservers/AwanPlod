@@ -214,6 +214,17 @@ p { margin: 0 0 0.8rem; }
 .rows .row:first-child { border-top: none; padding-top: 0.35rem; }
 .rows .row:last-child { padding-bottom: 0.15rem; }
 .row-main { flex: 1 1 auto; min-width: 0; }
+/* Nomor urut global daftar: sempit, rata kanan, tidak merebut perhatian judul. */
+.row-no {
+  flex: 0 0 2rem;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.12rem;
+}
+.report-table .row-no { flex: none; width: 2.5rem; }
+.report-table th.row-no-col { text-align: right; width: 2.5rem; }
 .row-title { font-weight: 650; }
 .row-title a { color: var(--text); }
 .row-title a:hover { color: var(--accent); text-decoration: none; }
@@ -596,6 +607,9 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
   .topnav { gap: 0.8rem; font-size: 0.93rem; }
   .row { flex-wrap: wrap; }
   .row-main, .row-actions { flex: 1 1 100%; }
+  /* Baris bernomor Stok Laporan: nomor tetap sebaris dengan judul. */
+  .stock-rows .row { gap: 0.5rem 0.7rem; }
+  .stock-rows .row-main { flex: 1 1 0; min-width: 0; }
   .schedule-row { grid-template-columns: 1fr 1fr; }
   .filter-bar select, .inline-action select { min-width: 0; width: 100%; }
   .filter-bar label { flex: 1 1 140px; }

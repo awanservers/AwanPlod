@@ -49,4 +49,11 @@ func TestPageNavFilterTerjaga(t *testing.T) {
 	if !strings.Contains(nav.PrevURL, "halaman=1") {
 		t.Errorf("PrevURL = %q", nav.PrevURL)
 	}
+	// Nomor urut global: halaman 2 mulai 26, bukan reset 1.
+	if nav.Start != 26 {
+		t.Errorf("Start halaman 2 = %d, mau 26", nav.Start)
+	}
+	if first := pageNav(r, "/laporan", "halaman", 1, 4, 90, ""); first.Start != 1 {
+		t.Errorf("Start halaman 1 = %d, mau 1", first.Start)
+	}
 }
