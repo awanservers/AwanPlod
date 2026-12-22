@@ -329,3 +329,38 @@ func TestKonfirmasiHapusAkunMenyebutRiwayat(t *testing.T) {
 		t.Error("konfirmasi hapus akun tidak menyebut riwayat + channel belum terikat")
 	}
 }
+
+// TestMenuMultiPekerjaanBerTab: Pengguna, Pengaturan, dan Tugas Baru
+// memakai tab (tablist/tab/tabpanel berpasangan), bukan semua bagian
+// bertumpuk; Beranda/Channel/Log satu alur tetap tanpa tab.
+func TestMenuMultiPekerjaanBerTab(t *testing.T) {
+	_, handler := newTestServer(t)
+	admin := newClient(t, handler)
+	setupAdmin(t, admin)
+	for path, tabs := range map[string][]string{
+		"/pengguna":   {"daftar", "buat", "reset"},
+		"/pengaturan": {"oauth", "api-key", "sandi", "panduan"},
+		"/tugas/baru": {"file", "metadata", "jadwal"},
+	} {
+		_, body := admin.do(http.MethodGet, path, nil)
+		if !strings.Contains(body, `role="tablist"`) {
+			t.Errorf("%s tanpa tablist", path)
+		}
+		for _, tab := range tabs {
+			for _, want := range []string{
+				`id="tab-` + tab + `"`, `aria-controls="panel-` + tab + `"`,
+				`id="panel-` + tab + `"`, `aria-labelledby="tab-` + tab + `"`,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s tidak memuat %s", path, want)
+				}
+			}
+		}
+	}
+	for _, path := range []string{"/", "/channel", "/log"} {
+		_, body := admin.do(http.MethodGet, path, nil)
+		if strings.Contains(body, `role="tablist"`) {
+			t.Errorf("%s satu alur, tidak boleh ber-tab", path)
+		}
+	}
+}

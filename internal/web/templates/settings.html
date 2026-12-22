@@ -2,9 +2,16 @@
 <h1>Pengaturan</h1>
 <p class="muted">Kredensial OAuth dari project Google Cloud khusus AwanPlod. Dipakai menautkan channel YouTube. File video/thumbnail diambil dari link berbagi Google Drive (siapa saja yang memiliki link), tanpa menautkan akun Drive.</p>
 
-<section class="panel">
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+<div class="tabs" data-tabs>
+    <div class="tablist" role="tablist" aria-label="Bagian pengaturan">
+      <button type="button" role="tab" id="tab-oauth" aria-controls="panel-oauth" aria-selected="true" data-tab="oauth">Kredensial OAuth</button>
+      <button type="button" role="tab" id="tab-api-key" aria-controls="panel-api-key" aria-selected="false" data-tab="api-key">API Key Drive</button>
+      <button type="button" role="tab" id="tab-sandi" aria-controls="panel-sandi" aria-selected="false" data-tab="sandi">Kata Sandi Saya</button>
+      <button type="button" role="tab" id="tab-panduan" aria-controls="panel-panduan" aria-selected="false" data-tab="panduan">Panduan Google Cloud</button>
+    </div>
+    <section class="panel tabpanel" role="tabpanel" id="panel-oauth" aria-labelledby="tab-oauth" data-tabpanel="oauth" tabindex="0">
   <h2>Kredensial OAuth Google</h2>
-  {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
   {{if .CredentialsSet}}
   <p>Status: <span class="badge badge-ok">Terpasang</span></p>
   {{else}}
@@ -22,9 +29,12 @@
     <p class="muted">Client Secret disimpan terenkripsi dan tidak pernah ditampilkan kembali. Mengganti Client ID membuat channel yang sudah tertaut perlu ditautkan ulang.</p>
     <button type="submit" class="btn btn-primary">Simpan Kredensial</button>
   </form>
-</section>
 
-<section class="panel">
+  <h3>Redirect URI</h3>
+  <p class="muted">Salin nilai ini persis ke daftar Authorized redirect URIs pada OAuth Client di Google Cloud:</p>
+  <input type="text" readonly value="{{.RedirectURI}}" aria-label="Redirect URI">
+    </section>
+    <section class="panel tabpanel" role="tabpanel" id="panel-api-key" aria-labelledby="tab-api-key" data-tabpanel="api-key" tabindex="0">
   <h2>API Key Google Drive</h2>
   <p class="muted">Jalur utama mengambil file dari link berbagi Google Drive memakai Drive API dengan API key dari project Google Cloud yang sama. Buat API key di Google Cloud, lalu batasi (restrict) API key itu hanya untuk Google Drive API. File tetap wajib dibagikan sebagai siapa saja yang memiliki link; AwanPlod tidak mengakses akun Drive siapa pun.</p>
   {{if .DriveAPIKeySet}}
@@ -51,18 +61,7 @@
   {{end}}
 </section>
 
-<section class="panel">
-  <h2>Redirect URI</h2>
-  <p class="muted">Salin nilai ini persis ke daftar Authorized redirect URIs pada OAuth Client di Google Cloud:</p>
-  <input type="text" readonly value="{{.RedirectURI}}" aria-label="Redirect URI">
-</section>
-
-<section class="panel">
-  <h2>Akun Pengguna</h2>
-  <p class="muted">Satu akun terikat tepat satu channel. Buat akun, nonaktifkan, reset kata sandi, dan putuskan ikatan channel dari menu <a href="/pengguna">Pengguna</a>.</p>
-</section>
-
-<section class="panel">
+    <section class="panel tabpanel" role="tabpanel" id="panel-sandi" aria-labelledby="tab-sandi" data-tabpanel="sandi" tabindex="0">
   <h2>Kata Sandi Saya</h2>
   <form method="post" action="/pengaturan/sandi" class="form-stack">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
@@ -80,7 +79,7 @@
   </form>
 </section>
 
-<section class="panel">
+    <section class="panel tabpanel" role="tabpanel" id="panel-panduan" aria-labelledby="tab-panduan" data-tabpanel="panduan" tabindex="0">
   <h2>Panduan Singkat Google Cloud</h2>
   <ol>
     <li>Buat project Google Cloud khusus untuk AwanPlod ini.</li>
@@ -96,5 +95,8 @@
     <li>Terakhir, pada Audience, Publish aplikasi ke Production agar izin penautan tidak kedaluwarsa. Jangan submit verifikasi Google; saat menautkan channel, klik lewat layar peringatan aplikasi belum terverifikasi.</li>
   </ol>
   <p class="muted">Sesudah kredensial tersimpan, tautkan channel di halaman <a href="/channel">Channel</a>. File tugas cukup dibagikan sebagai siapa saja yang memiliki link di Google Drive. Panduan deploy lengkap ada di README.</p>
-</section>
+  <h3>Akun Pengguna</h3>
+  <p class="muted">Satu akun terikat tepat satu channel. Buat akun, nonaktifkan, reset kata sandi, dan putuskan ikatan channel dari menu <a href="/pengguna">Pengguna</a>.</p>
+    </section>
+</div>
 {{template "foot" .}}

@@ -6,6 +6,13 @@
 <section class="panel">
   <form method="post" action="/tugas" class="form-stack">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="tabs" data-tabs>
+        <div class="tablist" role="tablist" aria-label="Kelompok isian tugas">
+          <button type="button" role="tab" id="tab-file" aria-controls="panel-file" aria-selected="true" data-tab="file">Channel & File</button>
+          <button type="button" role="tab" id="tab-metadata" aria-controls="panel-metadata" aria-selected="false" data-tab="metadata">Metadata</button>
+          <button type="button" role="tab" id="tab-jadwal" aria-controls="panel-jadwal" aria-selected="false" data-tab="jadwal">Deklarasi & Jadwal</button>
+        </div>
+        <div class="tabpanel form-stack" role="tabpanel" id="panel-file" aria-labelledby="tab-file" data-tabpanel="file" tabindex="0">
 
     <label>Channel YouTube tujuan
       {{if .Form.LockedChannelTitle}}
@@ -34,6 +41,8 @@
       {{with index .FieldErrors "drive_thumbnail"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
+    </div>
+    <div class="tabpanel form-stack" role="tabpanel" id="panel-metadata" aria-labelledby="tab-metadata" data-tabpanel="metadata" tabindex="0">
     <label>Judul video (maksimal 100 karakter)
       <input type="text" name="title" value="{{.Form.Title}}" maxlength="100" required>
       {{with index .FieldErrors "title"}}<span class="field-error">{{.}}</span>{{end}}
@@ -57,6 +66,8 @@
       {{with index .FieldErrors "category_id"}}<span class="field-error">{{.}}</span>{{end}}
     </label>
 
+    </div>
+    <div class="tabpanel form-stack" role="tabpanel" id="panel-jadwal" aria-labelledby="tab-jadwal" data-tabpanel="jadwal" tabindex="0">
     <fieldset class="choice-group">
       <legend>Video ini dibuat untuk anak-anak (made for kids)?</legend>
       <label class="choice"><input type="radio" name="made_for_kids" value="ya"{{if eq .Form.MadeForKids "ya"}} checked{{end}}> Ya, dibuat untuk anak-anak</label>
@@ -92,6 +103,8 @@
       {{with index .FieldErrors "jadwal"}}<span class="field-error">{{.}}</span>{{end}}
     </fieldset>
 
+    </div>
+    </div>
     <button type="submit" class="btn btn-primary"{{if .Form.NoChannel}} disabled{{end}}>Buat Tugas Terjadwal</button>
     {{if .Form.NoChannel}}<p class="muted">{{.Form.NoChannelMessage}}</p>{{end}}
   </form>

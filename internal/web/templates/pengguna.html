@@ -3,7 +3,13 @@
 <p class="muted">Satu akun AwanPlod terikat tepat satu channel YouTube. Buat satu akun untuk tiap channel/Muse produksi; pengguna menautkan channel-nya sendiri, atau admin memasangkannya dari halaman Channel.</p>
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
 
-<section class="panel">
+<div class="tabs" data-tabs>
+    <div class="tablist" role="tablist" aria-label="Bagian pengguna">
+      <button type="button" role="tab" id="tab-daftar" aria-controls="panel-daftar" aria-selected="true" data-tab="daftar">Daftar Akun</button>
+      <button type="button" role="tab" id="tab-buat" aria-controls="panel-buat" aria-selected="false" data-tab="buat">Buat Akun</button>
+      <button type="button" role="tab" id="tab-reset" aria-controls="panel-reset" aria-selected="false" data-tab="reset">Reset Kata Sandi</button>
+    </div>
+    <section class="panel tabpanel" role="tabpanel" id="panel-daftar" aria-labelledby="tab-daftar" data-tabpanel="daftar" tabindex="0">
   <h2>Semua Akun</h2>
   <ul class="rows">
     {{range .Users}}
@@ -51,8 +57,9 @@
     </li>
     {{end}}
   </ul>
-
-  <h3>Buat Akun Baru</h3>
+    </section>
+    <section class="panel tabpanel" role="tabpanel" id="panel-buat" aria-labelledby="tab-buat" data-tabpanel="buat" tabindex="0">
+  <h2>Buat Akun Baru</h2>
   <form method="post" action="/pengguna" class="form-stack">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <label>Nama pengguna
@@ -73,9 +80,11 @@
     </label>
     <button type="submit" class="btn btn-primary">Buat Akun</button>
   </form>
-
+    </section>
+    <section class="panel tabpanel" role="tabpanel" id="panel-reset" aria-labelledby="tab-reset" data-tabpanel="reset" tabindex="0">
+  <h2>Reset Kata Sandi</h2>
   {{range .Users}}{{if not .IsSelf}}
-  <h3>Reset Kata Sandi {{.Username}}</h3>
+  <h3>{{.Username}}</h3>
   <form method="post" action="/pengguna/{{.ID}}/sandi" class="form-stack">
     <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
     <label>Kata sandi baru {{.Username}} (minimal 10 karakter)
@@ -88,5 +97,6 @@
     <button type="submit" class="btn">Reset Kata Sandi</button>
   </form>
   {{end}}{{end}}
-</section>
+    </section>
+</div>
 {{template "foot" .}}

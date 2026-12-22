@@ -23,6 +23,89 @@
     }
   });
 
+  // Tab menu multi-pekerjaan: panel aktif dari hash #tab=..., panah
+  // kiri/kanan berpindah, error field membuka tab-nya. Tanpa JS
+  // semua panel tampil (tablist disembunyikan CSS).
+  document.querySelectorAll("[data-tabs]").forEach(function (root) {
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+    var panels = Array.prototype.slice.call(root.querySelectorAll("[data-tabpanel]"));
+    if (!tabs.length || tabs.length !== panels.length) return;
+    root.classList.add("tabs-ready");
+    function activate(name, focus) {
+      var found = false;
+      tabs.forEach(function (tab, i) {
+        var on = tab.getAttribute("data-tab") === name;
+        if (on) found = true;
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+        tab.tabIndex = on ? 0 : -1;
+        panels[i].hidden = !on;
+        if (on && focus) tab.focus();
+        if (on) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+      return found;
+    }
+    function fromHash() {
+      var m = /#tab=([a-z0-9-]+)/.exec(window.location.hash);
+      return m ? m[1] : null;
+    }
+    // Error validasi server tidak boleh tersembunyi di tab lain:
+    // tandai jumlahnya di tab dan buka tab error pertama.
+    var firstError = null;
+    panels.forEach(function (panel, i) {
+      var n = panel.querySelectorAll(".field-error").length;
+      if (n) {
+        var badge = document.createElement("span");
+        badge.className = "tab-error-count";
+        badge.textContent = n;
+        badge.setAttribute("aria-label", n + " isian perlu diperbaiki");
+        tabs[i].appendChild(badge);
+        if (!firstError) firstError = tabs[i].getAttribute("data-tab");
+      }
+    });
+    if (!activate(fromHash() || firstError || tabs[0].getAttribute("data-tab"))) {
+      activate(firstError || tabs[0].getAttribute("data-tab"));
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener("click", function () {
+        var name = tab.getAttribute("data-tab");
+        activate(name);
+        history.pushState(null, "", "#tab=" + name);
+      });
+      tab.addEventListener("keydown", function (event) {
+        var j = null;
+        if (event.key === "ArrowRight") j = (i + 1) % tabs.length;
+        if (event.key === "ArrowLeft") j = (i - 1 + tabs.length) % tabs.length;
+        if (event.key === "Home") j = 0;
+        if (event.key === "End") j = tabs.length - 1;
+        if (j === null) return;
+        event.preventDefault();
+        var name = tabs[j].getAttribute("data-tab");
+        activate(name, true);
+        history.pushState(null, "", "#tab=" + name);
+      });
+    });
+    window.addEventListener("hashchange", function () {
+      var name = fromHash();
+      if (name) activate(name);
+    });
+    // Form ber-tab (Tugas Baru): field wajib di panel tersembunyi
+    // membuat validasi bawaan browser macet diam-diam. Ambil alih:
+    // buka panel field tidak valid pertama, baru laporkan.
+    var form = root.closest("form");
+    if (form) {
+      form.noValidate = true;
+      form.addEventListener("submit", function (event) {
+        var bad = form.querySelector(":invalid");
+        if (!bad) return;
+        event.preventDefault();
+        var panel = bad.closest("[data-tabpanel]");
+        if (panel) activate(panel.getAttribute("data-tabpanel"));
+        bad.focus();
+        bad.reportValidity();
+      });
+    }
+  });
+
   // Lebar progress bar awal dari data-progress. Inline style tidak
   // dipakai karena CSP style-src 'self' memblokirnya; CSSOM dari JS
   // ini diizinkan.

@@ -8,7 +8,13 @@
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
 {{if .Task.ErrorMessage}}<p class="alert" role="alert">{{.Task.ErrorMessage}}</p>{{end}}
 
-<section class="panel">
+{{if or .Task.CanEditSchedule .Task.CanRetry .Task.CanCancel}}<div class="tabs" data-tabs>
+    <div class="tablist" role="tablist" aria-label="Bagian detail tugas">
+      <button type="button" role="tab" id="tab-rincian" aria-controls="panel-rincian" aria-selected="true" data-tab="rincian">Rincian</button>
+      {{if .Task.CanEditSchedule}}<button type="button" role="tab" id="tab-jadwal" aria-controls="panel-jadwal" aria-selected="false" data-tab="jadwal">Edit Jadwal</button>{{end}}
+      {{if or .Task.CanRetry .Task.CanCancel}}<button type="button" role="tab" id="tab-tindakan" aria-controls="panel-tindakan" aria-selected="false" data-tab="tindakan">Tindakan</button>{{end}}
+    </div>
+{{end}}    <section class="panel tabpanel" role="tabpanel" id="panel-rincian" aria-labelledby="tab-rincian" data-tabpanel="rincian" tabindex="0">
   <h2>Rincian Tugas</h2>
   <dl class="detail-list">
     <dt>Channel</dt><dd>{{.Task.ChannelTitle}}</dd>
@@ -30,7 +36,7 @@
 </section>
 
 {{if .Task.CanEditSchedule}}
-<section class="panel">
+<section class="panel tabpanel" role="tabpanel" id="panel-jadwal" aria-labelledby="tab-jadwal" data-tabpanel="jadwal" tabindex="0">
   <h2>Edit Jadwal Tayang</h2>
   <p class="muted">Jadwal baru minimal 60 menit dari sekarang. Sesudah jadwal diperbaiki, tugas gagal/perlu perhatian perlu diulangi agar kembali antre.</p>
   <form method="post" action="/tugas/{{.Task.ID}}/jadwal" class="form-stack">
@@ -57,7 +63,7 @@
 {{end}}
 
 {{if or .Task.CanRetry .Task.CanCancel}}
-<section class="panel">
+<section class="panel tabpanel" role="tabpanel" id="panel-tindakan" aria-labelledby="tab-tindakan" data-tabpanel="tindakan" tabindex="0">
   <h2>Tindakan</h2>
   <div class="row-actions">
     {{if .Task.CanRetry}}
@@ -76,4 +82,5 @@
   </div>
 </section>
 {{end}}
+{{if or .Task.CanEditSchedule .Task.CanRetry .Task.CanCancel}}</div>{{end}}
 {{template "foot" .}}

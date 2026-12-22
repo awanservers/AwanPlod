@@ -355,3 +355,49 @@ select:focus, textarea:focus { outline: 2px solid var(--accent-dark); outline-of
      tidak meluber keluar panel (mis. 3 tombol channel di HP sempit). */
   .row-main, .row-actions { flex: 1 1 100%; }
 }
+
+/* Tab menu multi-pekerjaan (pola AwanDesa): tanpa JS semua panel
+   tampil bertumpuk dan tablist disembunyikan; JS menambah
+   .tabs-ready lalu hanya panel aktif yang tampil. */
+.tabs .tablist { display: none; }
+.tabs.tabs-ready .tablist {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+  padding-bottom: 0;
+}
+.tablist [role="tab"] {
+  flex: 0 0 auto;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tablist [role="tab"]:hover { color: var(--text); }
+.tablist [role="tab"][aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent-dark);
+}
+.tablist [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tablist .tab-error-count {
+  display: inline-block;
+  min-width: 1.15rem;
+  margin-left: 0.35rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #0F172A;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+.tabs .tabpanel[hidden] { display: none; }
+.tabs > section.panel { margin-top: 0; }
