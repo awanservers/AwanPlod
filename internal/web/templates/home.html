@@ -1,0 +1,57 @@
+{{template "head" .}}
+<div class="panel-head">
+  <div>
+    <h1>Beranda</h1>
+    <p class="muted">Antrean unggahan video terjadwal ke YouTube. Video diupload sebagai private dan tayang otomatis sesuai jadwal.{{if .OwnChannel}} Channel Anda: <strong>{{.OwnChannel.Title}}</strong>.{{end}}</p>
+  </div>
+  <a class="btn btn-primary" href="/tugas/baru">Tugas Baru</a>
+</div>
+
+{{if eq .User.Role "admin"}}
+<form method="get" action="/" class="inline-form">
+  <label>Akun
+    <select name="akun">
+      <option value="">Semua akun</option>
+      {{range .FilterUsers}}<option value="{{.ID}}"{{if eq .ID $.FilterUserID}} selected{{end}}>{{.Username}}</option>{{end}}
+    </select>
+  </label>
+  <label>Channel
+    <select name="channel">
+      <option value="">Semua channel</option>
+      {{range .FilterChannels}}<option value="{{.ID}}"{{if eq .ID $.FilterChannelID}} selected{{end}}>{{.Title}}</option>{{end}}
+    </select>
+  </label>
+  <button type="submit" class="btn">Saring</button>
+</form>
+{{end}}
+<section class="panel">
+  <h2>Antrean Tugas</h2>
+  {{/* Daftar selalu dirender (walau kosong) agar polling app.js jalan
+       di dashboard kosong dan tugas baru dari sesi lain muncul. */}}
+  <ul class="rows" id="task-list">
+    {{range .Tasks}}
+    <li class="row" data-task-id="{{.ID}}">
+      <div class="row-main">
+        <strong><a href="/tugas/{{.ID}}">{{.Title}}</a></strong>
+        <span class="badge {{.StatusClass}}" data-field="status">{{.StatusLabel}}</span>
+        <div class="muted">{{.ChannelTitle}} · Tayang {{.PublishWIB}}{{if .CreatedByName}} · oleh {{.CreatedByName}}{{end}}</div>
+        <div class="progress-wrap">
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Progress}}" data-field="progress-bar-wrap">
+            <div class="progress-bar" data-progress="{{.Progress}}" data-field="progress-bar"></div>
+          </div>
+          <span class="muted" data-field="progress">{{.Progress}}%</span>
+        </div>
+        {{if .ErrorMessage}}<div class="row-error" data-field="error">{{.ErrorMessage}}</div>{{end}}
+        {{if .StudioURL}}<div data-field="studio"><a href="{{.StudioURL}}" target="_blank" rel="noopener">Buka di YouTube Studio</a></div>{{end}}
+      </div>
+      <div class="row-actions">
+        <a class="btn" href="/tugas/{{.ID}}">Detail</a>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{if not .Tasks}}
+  <p class="empty">Belum ada tugas. Klik Tugas Baru untuk menjadwalkan unggahan video dari Google Drive.</p>
+  {{end}}
+</section>
+{{template "foot" .}}

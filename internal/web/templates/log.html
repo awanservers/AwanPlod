@@ -1,0 +1,35 @@
+{{template "head" .}}
+<h1>Log Aktivitas</h1>
+{{if eq .User.Role "admin"}}
+<p class="muted">Aktivitas semua akun: masuk, penautan channel, tugas, dan hasil upload. Saring per akun bila perlu.</p>
+<form method="get" action="/log" class="inline-form">
+  <label>Akun
+    <select name="akun">
+      <option value="">Semua akun</option>
+      {{range .FilterUsers}}<option value="{{.ID}}"{{if eq .ID $.FilterUserID}} selected{{end}}>{{.Username}}</option>{{end}}
+    </select>
+  </label>
+  <button type="submit" class="btn">Saring</button>
+</form>
+{{else}}
+<p class="muted">Aktivitas akun Anda: masuk, penautan channel, tugas, dan hasil upload channel Anda.</p>
+{{end}}
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+
+<section class="panel">
+  {{if .Activity}}
+  <ul class="rows">
+    {{range .Activity}}
+    <li class="row">
+      <div class="row-main">
+        <div>{{.Message}}</div>
+        <div class="muted">{{.When}}{{if eq $.User.Role "admin"}}{{if .Username}} · akun {{.Username}}{{end}}{{end}}{{if .ActorLabel}} · oleh {{.ActorLabel}}{{end}}</div>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty">Belum ada aktivitas tercatat.</p>
+  {{end}}
+</section>
+{{template "foot" .}}

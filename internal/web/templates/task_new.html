@@ -1,0 +1,99 @@
+{{template "head" .}}
+<h1>Tugas Baru</h1>
+<p class="muted">Satu tugas untuk satu video. File diambil dari link berbagi Google Drive, diupload ke YouTube sebagai <strong>private</strong>, lalu tayang otomatis sesuai jadwal (terjadwal di YouTube Studio). Privacy tidak bisa dipilih.</p>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+
+<section class="panel">
+  <form method="post" action="/tugas" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+
+    <label>Channel YouTube tujuan
+      {{if .Form.LockedChannelTitle}}
+      <input type="text" value="{{.Form.LockedChannelTitle}}" readonly aria-label="Channel tujuan (terkunci ke channel akun Anda)">
+      <span class="field-note">Terkunci ke channel milik akun Anda; satu akun terikat tepat satu channel.</span>
+      {{else if .Form.NoChannel}}
+      <span class="field-note">{{.Form.NoChannelMessage}} <a href="/channel">Buka halaman Channel</a>.</span>
+      {{else}}
+      <select name="channel_id" required>
+        <option value="">Pilih channel…</option>
+        {{range .Form.Channels}}<option value="{{.ID}}"{{if eq .ID $.Form.ChannelID}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{end}}
+      {{with index .FieldErrors "channel_id"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Link Google Drive video
+      <input type="text" name="drive_video" value="{{.Form.DriveVideo}}" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/file/d/…/view" required>
+      <span class="field-note">Tempel link berbagi file video (atau ID file-nya saja). File wajib dibagikan sebagai <strong>Siapa saja yang memiliki link</strong> (anyone with the link); link privat akan ditolak.</span>
+      {{with index .FieldErrors "drive_video"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Link Google Drive thumbnail (opsional)
+      <input type="text" name="drive_thumbnail" value="{{.Form.DriveThumbnail}}" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/file/d/…/view">
+      <span class="field-note">Thumbnail juga wajib dibagikan sebagai siapa saja yang memiliki link.</span>
+      {{with index .FieldErrors "drive_thumbnail"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Judul video (maksimal 100 karakter)
+      <input type="text" name="title" value="{{.Form.Title}}" maxlength="100" required>
+      {{with index .FieldErrors "title"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Deskripsi video
+      <textarea name="description" rows="8">{{.Form.Description}}</textarea>
+      {{with index .FieldErrors "description"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Tag (pisahkan dengan koma)
+      <input type="text" name="tags" value="{{.Form.Tags}}" placeholder="musik santai, instrumental, hujan">
+      {{with index .FieldErrors "tags"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <label>Kategori video
+      <select name="category_id" required>
+        <option value="">Pilih kategori…</option>
+        {{range .Form.Categories}}<option value="{{.ID}}"{{if eq .ID $.Form.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      {{with index .FieldErrors "category_id"}}<span class="field-error">{{.}}</span>{{end}}
+    </label>
+
+    <fieldset class="choice-group">
+      <legend>Video ini dibuat untuk anak-anak (made for kids)?</legend>
+      <label class="choice"><input type="radio" name="made_for_kids" value="ya"{{if eq .Form.MadeForKids "ya"}} checked{{end}}> Ya, dibuat untuk anak-anak</label>
+      <label class="choice"><input type="radio" name="made_for_kids" value="tidak"{{if eq .Form.MadeForKids "tidak"}} checked{{end}}> Tidak, bukan untuk anak-anak</label>
+      {{with index .FieldErrors "made_for_kids"}}<span class="field-error">{{.}}</span>{{end}}
+    </fieldset>
+
+    <fieldset class="choice-group">
+      <legend>Video ini mengandung konten sintetis / hasil AI yang wajib dideklarasikan?</legend>
+      <label class="choice"><input type="radio" name="contains_synthetic" value="ya"{{if eq .Form.ContainsSynthetic "ya"}} checked{{end}}> Ya, mengandung konten sintetis/AI</label>
+      <label class="choice"><input type="radio" name="contains_synthetic" value="tidak"{{if eq .Form.ContainsSynthetic "tidak"}} checked{{end}}> Tidak</label>
+      {{with index .FieldErrors "contains_synthetic"}}<span class="field-error">{{.}}</span>{{end}}
+    </fieldset>
+
+    <fieldset class="choice-group">
+      <legend>Jadwal tayang (minimal 60 menit dari sekarang)</legend>
+      <div class="schedule-row">
+        <label>Tanggal tayang
+          <input type="date" name="publish_date" value="{{.Form.PublishDate}}" required>
+        </label>
+        <label>Jam tayang
+          <input type="time" name="publish_time" value="{{.Form.PublishTime}}" required>
+        </label>
+        <label>Zona waktu
+          <select name="timezone">
+            <option value="WIB"{{if eq .Form.Timezone "WIB"}} selected{{end}}>WIB (UTC+7)</option>
+            <option value="WITA"{{if eq .Form.Timezone "WITA"}} selected{{end}}>WITA (UTC+8)</option>
+            <option value="WIT"{{if eq .Form.Timezone "WIT"}} selected{{end}}>WIT (UTC+9)</option>
+          </select>
+        </label>
+      </div>
+      <span class="field-note">Video diupload sebagai private dan otomatis tayang pada jadwal ini.</span>
+      {{with index .FieldErrors "jadwal"}}<span class="field-error">{{.}}</span>{{end}}
+    </fieldset>
+
+    <button type="submit" class="btn btn-primary"{{if .Form.NoChannel}} disabled{{end}}>Buat Tugas Terjadwal</button>
+    {{if .Form.NoChannel}}<p class="muted">{{.Form.NoChannelMessage}}</p>{{end}}
+  </form>
+</section>
+{{template "foot" .}}

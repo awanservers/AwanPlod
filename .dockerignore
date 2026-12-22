@@ -1,0 +1,13 @@
+# Konteks build hanya butuh go.mod/go.sum + cmd/ + internal/.
+.git
+.github
+.env
+data
+*.db
+*.db-shm
+*.db-wal
+/awanplod
+docs
+README.md
+compose.yaml
+.env.example

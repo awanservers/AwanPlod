@@ -1,0 +1,7 @@
+{{template "head" .}}
+<h1>Penautan Gagal</h1>
+<section class="panel">
+  {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+  <p><a href="/channel">Ke halaman Channel</a> · <a href="/pengaturan">Ke Pengaturan</a></p>
+</section>
+{{template "foot" .}}

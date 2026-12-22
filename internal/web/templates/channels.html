@@ -1,0 +1,95 @@
+{{template "head" .}}
+<h1>Channel YouTube</h1>
+{{if eq .User.Role "admin"}}
+<p class="muted">Satu akun AwanPlod terikat tepat satu channel. Pengguna bisa menautkan channel-nya sendiri, atau admin menautkan lalu memasangkannya ke akun tujuan di bawah. Penautan sekali saja; token tersimpan terenkripsi.</p>
+{{else}}
+<p class="muted">Akun Anda terikat tepat satu channel YouTube. Tautkan channel Anda sekali saja; sesudah itu tugas yang Anda buat selalu masuk ke channel ini. Token tersimpan terenkripsi.</p>
+{{end}}
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{if eq .User.Role "admin"}}Channel Tertaut{{else}}Channel Saya{{end}}</h2>
+    {{if eq .User.Role "admin"}}
+      {{if .LinkTargets}}
+      <form method="post" action="/channel/tautkan" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label>Pasangkan ke akun
+          <select name="target_user_id">
+            {{range .LinkTargets}}<option value="{{.ID}}">{{.Username}} ({{.RoleLabel}}){{if .ChannelTitle}} — tautkan ulang {{.ChannelTitle}}{{end}}</option>{{end}}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">Tautkan Channel</button>
+      </form>
+      {{else}}
+      <span class="muted">Semua akun aktif sudah terikat channel terhubung.</span>
+      {{end}}
+    {{else}}
+      {{if not .OwnChannel}}
+      <form method="post" action="/channel/tautkan" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <button type="submit" class="btn btn-primary">Tautkan Channel Saya</button>
+      </form>
+      {{end}}
+    {{end}}
+  </div>
+  {{if .Channels}}
+  <ul class="rows">
+    {{range .Channels}}
+    <li class="row">
+      <div class="row-main">
+        <strong>{{.Title}}</strong>
+        <span class="muted">{{.YouTubeID}}</span>
+        <span class="badge {{.StatusClass}}">{{.StatusLabel}}</span>
+        <div class="muted">
+          {{if eq $.User.Role "admin"}}{{if .OwnerUsername}}Pemilik: {{.OwnerUsername}}{{else}}Belum terikat akun (admin saja){{end}} · {{end}}Terakhir dicek: {{.LastChecked}}
+        </div>
+        {{if .LastError}}<div class="row-error">{{.LastError}}</div>{{end}}
+        {{if and (ne $.User.Role "admin") (not .CanRelink)}}
+        <div class="muted">Untuk mengganti channel, minta admin memutuskan ikatan ini dulu.</div>
+        {{end}}
+      </div>
+      <div class="row-actions">
+        <form method="post" action="/channel/{{.ID}}/cek" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="btn">Cek Ulang</button>
+        </form>
+        {{if .CanRelink}}
+          {{if and (eq $.User.Role "admin") (eq .OwnerUserID 0)}}
+            {{if $.PairTargets}}
+            <form method="post" action="/channel/tautkan" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <label>Pasangkan ke akun
+                <select name="target_user_id">
+                  {{range $.PairTargets}}<option value="{{.ID}}">{{.Username}} ({{.RoleLabel}})</option>{{end}}
+                </select>
+              </label>
+              <button type="submit" class="btn btn-primary">Tautkan Ulang</button>
+            </form>
+            {{else}}
+            <span class="muted">Tidak ada akun aktif tanpa channel untuk dipasangkan.</span>
+            {{end}}
+          {{else}}
+            <form method="post" action="/channel/tautkan" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              {{if eq $.User.Role "admin"}}<input type="hidden" name="target_user_id" value="{{.OwnerUserID}}">{{end}}
+              <button type="submit" class="btn btn-primary">Tautkan Ulang</button>
+            </form>
+          {{end}}
+        {{end}}
+        {{if eq $.User.Role "admin"}}
+        <form method="post" action="/channel/{{.ID}}/putus" class="inline-form"
+          data-confirm="Putuskan channel {{.Title}}? Token lokal dihapus dan tugas antre channel ini menjadi perlu perhatian sampai channel yang sama ditautkan ulang.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="btn btn-danger">Putuskan</button>
+        </form>
+        {{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty">{{if eq .User.Role "admin"}}Belum ada channel tertaut. Pilih akun tujuan lalu klik Tautkan Channel dan masuk dengan akun Google pemilik channel.{{else}}Akun Anda belum terikat channel. Klik Tautkan Channel Saya lalu masuk dengan akun Google pemilik channel Anda.{{end}}</p>
+  {{end}}
+</section>
+{{template "foot" .}}

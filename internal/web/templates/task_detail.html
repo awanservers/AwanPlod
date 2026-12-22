@@ -1,0 +1,79 @@
+{{template "head" .}}
+<p class="muted"><a href="/">← Beranda</a></p>
+<h1>{{.Task.Title}}</h1>
+<p>
+  <span class="badge {{.Task.StatusClass}}">{{.Task.StatusLabel}}</span>
+  <span class="muted">Progress {{.Task.Progress}}%</span>
+</p>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+{{if .Task.ErrorMessage}}<p class="alert" role="alert">{{.Task.ErrorMessage}}</p>{{end}}
+
+<section class="panel">
+  <h2>Rincian Tugas</h2>
+  <dl class="detail-list">
+    <dt>Channel</dt><dd>{{.Task.ChannelTitle}}</dd>
+    <dt>Jadwal tayang</dt><dd>{{.Task.PublishLabel}} ({{.Task.PublishWIB}})</dd>
+    <dt>Privacy</dt><dd>Private, tayang otomatis sesuai jadwal (terjadwal di YouTube Studio)</dd>
+    <dt>Kategori</dt><dd>{{.Task.CategoryName}}</dd>
+    <dt>Made for kids</dt><dd>{{.Task.MadeForKidsLabel}}</dd>
+    <dt>Konten sintetis/AI</dt><dd>{{.Task.SyntheticLabel}}</dd>
+    <dt>Tag</dt><dd>{{if .Task.TagsJoined}}{{.Task.TagsJoined}}{{else}}<span class="muted">Tidak ada tag</span>{{end}}</dd>
+    <dt>Deskripsi</dt><dd class="pre-wrap">{{if .Task.Description}}{{.Task.Description}}{{else}}<span class="muted">Tidak ada deskripsi</span>{{end}}</dd>
+    <dt>File video Drive</dt><dd><code>{{.Task.DriveVideoFileID}}</code></dd>
+    <dt>File thumbnail Drive</dt><dd>{{if .Task.DriveThumbnailFileID}}<code>{{.Task.DriveThumbnailFileID}}</code>{{else}}<span class="muted">Tidak ada thumbnail</span>{{end}}</dd>
+    {{if .Task.YouTubeVideoID}}<dt>Video YouTube</dt><dd><code>{{.Task.YouTubeVideoID}}</code></dd>{{end}}
+    {{if .Task.StudioURL}}<dt>YouTube Studio</dt><dd><a href="{{.Task.StudioURL}}" target="_blank" rel="noopener">Buka di YouTube Studio</a></dd>{{end}}
+    {{if .Task.CreatedByName}}<dt>Dibuat oleh</dt><dd>{{.Task.CreatedByName}}</dd>{{end}}
+    <dt>Dibuat</dt><dd>{{.Task.CreatedLabel}}</dd>
+    <dt>Terakhir berubah</dt><dd>{{.Task.UpdatedLabel}}</dd>
+  </dl>
+</section>
+
+{{if .Task.CanEditSchedule}}
+<section class="panel">
+  <h2>Edit Jadwal Tayang</h2>
+  <p class="muted">Jadwal baru minimal 60 menit dari sekarang. Sesudah jadwal diperbaiki, tugas gagal/perlu perhatian perlu diulangi agar kembali antre.</p>
+  <form method="post" action="/tugas/{{.Task.ID}}/jadwal" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="schedule-row">
+      <label>Tanggal tayang
+        <input type="date" name="publish_date" value="{{.Task.ScheduleDate}}" required>
+      </label>
+      <label>Jam tayang
+        <input type="time" name="publish_time" value="{{.Task.ScheduleTime}}" required>
+      </label>
+      <label>Zona waktu
+        <select name="timezone">
+          <option value="WIB"{{if eq .Task.ScheduleTZ "WIB"}} selected{{end}}>WIB (UTC+7)</option>
+          <option value="WITA"{{if eq .Task.ScheduleTZ "WITA"}} selected{{end}}>WITA (UTC+8)</option>
+          <option value="WIT"{{if eq .Task.ScheduleTZ "WIT"}} selected{{end}}>WIT (UTC+9)</option>
+        </select>
+      </label>
+    </div>
+    {{with index .FieldErrors "jadwal"}}<p class="field-error">{{.}}</p>{{end}}
+    <button type="submit" class="btn">Simpan Jadwal</button>
+  </form>
+</section>
+{{end}}
+
+{{if or .Task.CanRetry .Task.CanCancel}}
+<section class="panel">
+  <h2>Tindakan</h2>
+  <div class="row-actions">
+    {{if .Task.CanRetry}}
+    <form method="post" action="/tugas/{{.Task.ID}}/ulangi" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button type="submit" class="btn btn-primary">Ulangi Tugas</button>
+    </form>
+    {{end}}
+    {{if .Task.CanCancel}}
+    <form method="post" action="/tugas/{{.Task.ID}}/batal" class="inline-form"
+      data-confirm="Batalkan tugas ini? Tugas tidak akan diupload ke YouTube.">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button type="submit" class="btn btn-danger">Batalkan Tugas</button>
+    </form>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{template "foot" .}}

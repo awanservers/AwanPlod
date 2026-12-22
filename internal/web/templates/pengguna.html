@@ -1,0 +1,92 @@
+{{template "head" .}}
+<h1>Pengguna</h1>
+<p class="muted">Satu akun AwanPlod terikat tepat satu channel YouTube. Buat satu akun untuk tiap channel/Muse produksi; pengguna menautkan channel-nya sendiri, atau admin memasangkannya dari halaman Channel.</p>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+
+<section class="panel">
+  <h2>Semua Akun</h2>
+  <ul class="rows">
+    {{range .Users}}
+    <li class="row">
+      <div class="row-main">
+        <strong>{{.Username}}</strong>
+        <span class="badge{{if .IsAdmin}} badge-ok{{end}}">{{.RoleLabel}}</span>
+        {{if .Active}}<span class="badge badge-ok">Aktif</span>{{else}}<span class="badge badge-danger">Nonaktif</span>{{end}}
+        {{if .IsSelf}}<span class="muted">(Anda)</span>{{end}}
+        <div class="muted">
+          {{if .ChannelTitle}}Channel: {{.ChannelTitle}}{{else}}Belum terikat channel{{end}}
+          · {{.TaskCount}} tugas · Dibuat {{.CreatedAt}}
+        </div>
+      </div>
+      <div class="row-actions">
+        {{if .ChannelID}}
+        <form method="post" action="/pengguna/{{.ID}}/putus-channel" class="inline-form"
+              data-confirm="Putuskan ikatan channel {{.ChannelTitle}} dari akun {{.Username}}? Token lokal dihapus dan tugas antre channel ini menjadi perlu perhatian sampai channel yang sama ditautkan ulang.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="btn">Putuskan Channel</button>
+        </form>
+        {{end}}
+        {{if .Active}}
+          {{if not .IsSelf}}
+          <form method="post" action="/pengguna/{{.ID}}/nonaktif" class="inline-form"
+                data-confirm="Nonaktifkan akun {{.Username}}? Sesinya dicabut, tidak bisa masuk, dan tugas antre miliknya ditahan sampai diaktifkan lagi.">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <button type="submit" class="btn btn-danger">Nonaktifkan</button>
+          </form>
+          {{end}}
+        {{else}}
+          <form method="post" action="/pengguna/{{.ID}}/aktif" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <button type="submit" class="btn btn-primary">Aktifkan</button>
+          </form>
+        {{end}}
+        {{if not .IsAdmin}}
+        <form method="post" action="/pengguna/{{.ID}}/hapus" class="inline-form"
+              data-confirm="Hapus akun {{.Username}}? Akun itu langsung tidak bisa masuk lagi. Riwayat tugasnya tetap tersimpan dan channel-nya menjadi belum terikat.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="btn btn-danger">Hapus Akun</button>
+        </form>
+        {{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+
+  <h3>Buat Akun Baru</h3>
+  <form method="post" action="/pengguna" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label>Nama pengguna
+      <input type="text" name="username" value="{{.OperatorUsername}}" autocomplete="off" spellcheck="false" required>
+      <span class="field-note">3–32 karakter: huruf, angka, titik, strip, atau garis bawah.</span>
+    </label>
+    <label>Peran
+      <select name="role">
+        <option value="operator" selected>Pengguna (satu channel, tugas + log miliknya)</option>
+        <option value="admin">Admin (semua akun, channel, dan pengaturan)</option>
+      </select>
+    </label>
+    <label>Kata sandi (minimal 10 karakter)
+      <input type="password" name="password" autocomplete="new-password" required>
+    </label>
+    <label>Ulangi kata sandi
+      <input type="password" name="password_confirm" autocomplete="new-password" required>
+    </label>
+    <button type="submit" class="btn btn-primary">Buat Akun</button>
+  </form>
+
+  {{range .Users}}{{if not .IsSelf}}
+  <h3>Reset Kata Sandi {{.Username}}</h3>
+  <form method="post" action="/pengguna/{{.ID}}/sandi" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <label>Kata sandi baru {{.Username}} (minimal 10 karakter)
+      <input type="password" name="password" autocomplete="new-password" required>
+    </label>
+    <label>Ulangi kata sandi baru
+      <input type="password" name="password_confirm" autocomplete="new-password" required>
+    </label>
+    <p class="muted">Semua sesi {{.Username}} yang sedang masuk akan dicabut.</p>
+    <button type="submit" class="btn">Reset Kata Sandi</button>
+  </form>
+  {{end}}{{end}}
+</section>
+{{template "foot" .}}
