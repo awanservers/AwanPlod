@@ -416,6 +416,12 @@ ALTER TABLE tasks ADD COLUMN playlist_privacy TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN playlist_status TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN playlist_error TEXT NOT NULL DEFAULT '';
 `,
+	// v10: handle channel (@...) dari snippet.customUrl, untuk
+	// verifikasi channel tujuan di menu Channel. Channel lama
+	// kosong dulu; terisi saat Cek Ulang/tautkan ulang.
+	`
+ALTER TABLE channels ADD COLUMN handle TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // Open membuka (membuat bila belum ada) database SQLite di dataDir/awanplod.db

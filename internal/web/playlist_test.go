@@ -19,7 +19,7 @@ func seedPlaylistChannel(t *testing.T, st *store.Store, ownerID int64, ytID, tit
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := st.UpsertChannel(context.Background(), ytID, title, enc, ownerID)
+	ch, err := st.UpsertChannel(context.Background(), ytID, title, "", enc, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}

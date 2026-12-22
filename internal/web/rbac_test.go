@@ -227,11 +227,11 @@ func TestIsolasiPenggunaFilterAdminDanLog(t *testing.T) {
 	op1 := createAccount(t, st, "operator1")
 	op2 := createAccount(t, st, "operator2")
 	ctx := context.Background()
-	ch1, err := st.UpsertChannel(ctx, "UC111", "Channel Satu", "v1.token-1", op1.ID)
+	ch1, err := st.UpsertChannel(ctx, "UC111", "Channel Satu", "", "v1.token-1", op1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch2, err := st.UpsertChannel(ctx, "UC222", "Channel Dua", "v1.token-2", op2.ID)
+	ch2, err := st.UpsertChannel(ctx, "UC222", "Channel Dua", "", "v1.token-2", op2.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestAkunNonaktifSesiCabutTugasDitahan(t *testing.T) {
 	mustSaveCredentials(t, admin)
 	operator := createAccount(t, st, "operator")
 	ctx := context.Background()
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token", operator.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token", operator.ID); err != nil {
 		t.Fatal(err)
 	}
 	op := loginAccount(t, handler, "operator")
@@ -405,7 +405,7 @@ func TestChannelBelumTerikatDanBermasalahDitawariTautkanUlang(t *testing.T) {
 	temp := createAccount(t, st, "temp")
 	user2 := createAccount(t, st, "user2")
 	bermasalah := createAccount(t, st, "bermasalah")
-	legacy, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "v1.token", temp.ID)
+	legacy, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "", "v1.token", temp.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestChannelBelumTerikatDanBermasalahDitawariTautkanUlang(t *testing.T) {
 	if legacy, err = st.ChannelByID(ctx, legacy.ID); err != nil || legacy.OwnerUserID != 0 {
 		t.Fatalf("channel legacy = %+v, %v; mau belum terikat", legacy, err)
 	}
-	problem, err := st.UpsertChannel(ctx, "UC456", "Channel Bermasalah", "v1.token", bermasalah.ID)
+	problem, err := st.UpsertChannel(ctx, "UC456", "Channel Bermasalah", "", "v1.token", bermasalah.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

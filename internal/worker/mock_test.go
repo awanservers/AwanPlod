@@ -390,7 +390,7 @@ func newWorkerEnv(t *testing.T, video []byte) *workerEnv {
 		t.Fatal(err)
 	}
 	channelEnc, _ := box.Encrypt(secretbox.ContextChannelRefreshToken, "refresh-channel")
-	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", channelEnc, admin.ID)
+	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", channelEnc, admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

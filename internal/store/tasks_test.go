@@ -23,7 +23,7 @@ func seedTaskStore(t *testing.T) taskSeed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token", admin.ID)
+	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token", admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestBuatTugasDanDuplikatAktifDitolak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := seed.st.UpsertChannel(ctx, "UC999", "Channel Dua", "v1.token", otherUser.ID)
+	other, err := seed.st.UpsertChannel(ctx, "UC999", "Channel Dua", "", "v1.token", otherUser.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestDuplikatTetapDitolakSesudahPutusTautUlangChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Taut ulang channel yang sama: baris channel baru.
-	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token-baru", seed.admin.ID)
+	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-baru", seed.admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestBuatDanUlangiAtomikVsPutusTautan(t *testing.T) {
 	}
 
 	// Taut ulang: tugas gagal tersambung tetapi TIDAK antre otomatis.
-	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token-baru", seed.admin.ID)
+	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-baru", seed.admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestTugasYatimBerVideoTersambungDanLanjut(t *testing.T) {
 		t.Fatalf("batal yatim ber-video = %v, mau ErrTaskState", err)
 	}
 	// Taut ulang channel sama: tersambung + langsung antre (jadwal layak).
-	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token-baru", seed.admin.ID)
+	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-baru", seed.admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestTugasYatimJadwalLewatTetapPerluPerhatianLaluBisaUlangi(t *testing.T) {
 	if err := seed.st.DeleteChannel(ctx, seed.channel.ID); err != nil {
 		t.Fatal(err)
 	}
-	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token-baru", seed.admin.ID)
+	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-baru", seed.admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

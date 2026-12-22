@@ -44,7 +44,7 @@ func TestChannelUpsertDanStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token-1", admin.ID)
+	ch, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-1", admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestChannelUpsertDanStatus(t *testing.T) {
 	}
 
 	// Tautkan ulang channel sama: baris sama, token/judul baru.
-	again, err := st.UpsertChannel(ctx, "UC123", "Channel Satu Baru", "v1.token-2", admin.ID)
+	again, err := st.UpsertChannel(ctx, "UC123", "Channel Satu Baru", "", "v1.token-2", admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestMarkAllGoogleNeedsRelink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel", "v1.token", admin.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel", "", "v1.token", admin.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.MarkAllGoogleNeedsRelink(ctx, "client diganti"); err != nil {

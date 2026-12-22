@@ -1015,7 +1015,7 @@ func TestChannelLegacyDipasangkanPemilikNonaktifWorkerMenahan(t *testing.T) {
 		}
 		box := secretbox.New(testSecret)
 		channelEnc, _ := box.Encrypt(secretbox.ContextChannelRefreshToken, "refresh-channel")
-		channel, err := env.st.UpsertChannel(ctx, "UC456", "Channel Legacy", channelEnc, temp.ID)
+		channel, err := env.st.UpsertChannel(ctx, "UC456", "Channel Legacy", "", channelEnc, temp.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1056,7 +1056,7 @@ func TestChannelLegacyDipasangkanPemilikNonaktifWorkerMenahan(t *testing.T) {
 			}
 		}
 		// Admin memasangkan channel ke user2, lalu user2 nonaktif.
-		if _, err := env.st.UpsertChannel(ctx, "UC456", "Channel Legacy", channelEnc, user2.ID); err != nil {
+		if _, err := env.st.UpsertChannel(ctx, "UC456", "Channel Legacy", "", channelEnc, user2.ID); err != nil {
 			t.Fatal(err)
 		}
 		if got := env.task(task.ID); got.OwnerUserID != user2.ID {

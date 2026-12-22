@@ -135,10 +135,17 @@ func formatWaktu(t time.Time) string {
 
 func viewChannel(ch store.Channel) channelView {
 	label, class := statusLabel(ch.Status)
+	handle, publicURL := "", "https://www.youtube.com/channel/"+ch.YouTubeChannelID
+	if ch.Handle != "" {
+		handle = "@" + ch.Handle
+		publicURL = "https://www.youtube.com/@" + ch.Handle
+	}
 	return channelView{
 		ID:            ch.ID,
 		YouTubeID:     ch.YouTubeChannelID,
 		Title:         ch.Title,
+		Handle:        handle,
+		PublicURL:     publicURL,
 		OwnerUserID:   ch.OwnerUserID,
 		OwnerUsername: ch.OwnerUsername,
 		StatusLabel:   label,
@@ -694,7 +701,7 @@ func (s *Server) finishChannelLink(w http.ResponseWriter, r *http.Request, user 
 		s.serverError(w, r, err)
 		return
 	}
-	saved, err := s.store.UpsertChannel(ctx, chosen.ID, chosen.Title, enc, target.ID)
+	saved, err := s.store.UpsertChannel(ctx, chosen.ID, chosen.Title, chosen.Handle, enc, target.ID)
 	if errors.Is(err, store.ErrUserAlreadyHasChannel) {
 		s.oauthError(w, r, user, http.StatusBadRequest, fmt.Sprintf(
 			"Akun %s sudah terikat channel lain (satu akun satu channel), jadi channel %q tidak disimpan. Admin harus memutuskan ikatan lama dulu.",
@@ -765,8 +772,12 @@ func (s *Server) handleCheckChannel(w http.ResponseWriter, r *http.Request, user
 			for _, mine := range channels {
 				if mine.ID == ch.YouTubeChannelID {
 					found = true
-					if mine.Title != "" && mine.Title != ch.Title {
-						s.store.UpdateChannelTitle(ctx, ch.ID, mine.Title)
+					title := mine.Title
+					if title == "" {
+						title = ch.Title
+					}
+					if title != ch.Title || mine.Handle != ch.Handle {
+						s.store.UpdateChannelIdentity(ctx, ch.ID, title, mine.Handle)
 					}
 				}
 			}

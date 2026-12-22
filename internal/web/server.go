@@ -283,6 +283,8 @@ type channelView struct {
 	ID            int64
 	YouTubeID     string
 	Title         string
+	Handle        string // "@FiftyStatesOfRain"; kosong = belum diketahui
+	PublicURL     string // link channel publik (handle, atau ID bila handle kosong)
 	OwnerUserID   int64
 	OwnerUsername string // kosong = belum terikat akun
 	StatusLabel   string

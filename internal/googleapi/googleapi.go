@@ -505,6 +505,19 @@ func (c *Client) getJSON(ctx context.Context, rawURL, accessToken string, out an
 type Channel struct {
 	ID    string
 	Title string
+	// Handle adalah snippet.customUrl tanpa awalan "@"
+	// (mis. "FiftyStatesOfRain"); kosong bila channel tidak punya.
+	Handle string
+}
+
+// normalizeHandle membersihkan customUrl jadi handle tanpa "@".
+// Nilai aneh (spasi/garis miring) dibuang agar tidak jadi link rusak.
+func normalizeHandle(customURL string) string {
+	h := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(customURL), "@"))
+	if h == "" || strings.ContainsAny(h, " /\\?#") {
+		return ""
+	}
+	return h
 }
 
 // ListMyChannels mengambil channel milik akun yang memberi izin
@@ -516,7 +529,8 @@ func (c *Client) ListMyChannels(ctx context.Context, accessToken string) ([]Chan
 		Items []struct {
 			ID      string `json:"id"`
 			Snippet struct {
-				Title string `json:"title"`
+				Title     string `json:"title"`
+				CustomURL string `json:"customUrl"`
 			} `json:"snippet"`
 		} `json:"items"`
 	}
@@ -528,7 +542,7 @@ func (c *Client) ListMyChannels(ctx context.Context, accessToken string) ([]Chan
 		if item.ID == "" {
 			continue
 		}
-		channels = append(channels, Channel{ID: item.ID, Title: item.Snippet.Title})
+		channels = append(channels, Channel{ID: item.ID, Title: item.Snippet.Title, Handle: normalizeHandle(item.Snippet.CustomURL)})
 	}
 	return channels, nil
 }

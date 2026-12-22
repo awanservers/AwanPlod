@@ -36,7 +36,7 @@
       <div class="row-main">
         <span class="row-title">{{.Title}}</span><span class="badge {{.StatusClass}}">{{.StatusLabel}}</span>
         <div class="row-meta">
-          {{if eq $.User.Role "admin"}}{{if .OwnerUsername}}Pemilik: {{.OwnerUsername}}{{else}}Belum terikat akun{{end}} · {{end}}ID {{.YouTubeID}} · Terakhir dicek {{.LastChecked}}
+          {{if eq $.User.Role "admin"}}{{if .OwnerUsername}}Pemilik: {{.OwnerUsername}}{{else}}Belum terikat akun{{end}} · {{end}}{{if .Handle}}<a href="{{.PublicURL}}" target="_blank" rel="noopener">{{.Handle}}</a> · ID {{.YouTubeID}}{{else}}ID <a href="{{.PublicURL}}" target="_blank" rel="noopener">{{.YouTubeID}}</a>{{end}} · Terakhir dicek {{.LastChecked}}
         </div>
         {{if .LastError}}<div class="row-error">{{.LastError}}</div>{{end}}
         {{if and (ne $.User.Role "admin") (not .CanRelink)}}

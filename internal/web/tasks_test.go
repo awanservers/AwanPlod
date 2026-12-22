@@ -39,7 +39,7 @@ func seedChannel(t *testing.T, st *store.Store) (channelID int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := st.UpsertChannel(context.Background(), "UC123", "Channel Musik", "v1.token-channel", admin.ID)
+	ch, err := st.UpsertChannel(context.Background(), "UC123", "Channel Musik", "", "v1.token-channel", admin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestOperatorHanyaTugasSendiri(t *testing.T) {
 		t.Fatal(err)
 	}
 	// RBAC: operator punya channel sendiri; form-nya terkunci ke sana.
-	opChannel, err := st.UpsertChannel(context.Background(), "UC999", "Channel Operator", "v1.token-operator", operatorUser.ID)
+	opChannel, err := st.UpsertChannel(context.Background(), "UC999", "Channel Operator", "", "v1.token-operator", operatorUser.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,7 +723,7 @@ func TestTugasYatimBerVideoLanjutSesudahTautUlangWeb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relinked, err := st.UpsertChannel(ctx, "UC123", "Channel Musik", "v1.token-baru", adminUser.ID)
+	relinked, err := st.UpsertChannel(ctx, "UC123", "Channel Musik", "", "v1.token-baru", adminUser.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

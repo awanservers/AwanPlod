@@ -81,6 +81,7 @@ type Channel struct {
 	ID               int64
 	YouTubeChannelID string
 	Title            string
+	Handle           string // tanpa "@"; kosong = belum diketahui
 	OwnerUserID      int64
 	OwnerUsername    string
 	RefreshTokenEnc  string
@@ -91,7 +92,7 @@ type Channel struct {
 	UpdatedAt        time.Time
 }
 
-const channelColumns = `c.id, c.youtube_channel_id, c.title, c.owner_user_id,
+const channelColumns = `c.id, c.youtube_channel_id, c.title, c.handle, c.owner_user_id,
 	COALESCE(u.username, ''), c.refresh_token_enc,
 	c.status, c.last_checked_at, c.last_error, c.created_at, c.updated_at`
 const channelFrom = ` FROM channels c LEFT JOIN users u ON u.id = c.owner_user_id`
@@ -101,7 +102,7 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var lastChecked sql.NullString
 	var ownerID sql.NullInt64
 	var created, updated string
-	err := row.Scan(&ch.ID, &ch.YouTubeChannelID, &ch.Title, &ownerID,
+	err := row.Scan(&ch.ID, &ch.YouTubeChannelID, &ch.Title, &ch.Handle, &ownerID,
 		&ch.OwnerUsername, &ch.RefreshTokenEnc,
 		&ch.Status, &lastChecked, &ch.LastError, &created, &updated)
 	ch.OwnerUserID = ownerID.Int64
@@ -133,7 +134,7 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 // aktif channel ini berpindah ke pemilik baru (lihat
 // transferActiveChannelTasks) agar penonaktifan akun pemilik channel
 // ikut menahan tugas-tugas itu.
-func (s *Store) UpsertChannel(ctx context.Context, youtubeChannelID, title, refreshTokenEnc string, ownerUserID int64) (Channel, error) {
+func (s *Store) UpsertChannel(ctx context.Context, youtubeChannelID, title, handle, refreshTokenEnc string, ownerUserID int64) (Channel, error) {
 	if ownerUserID <= 0 {
 		return Channel{}, ErrUserAlreadyHasChannel
 	}
@@ -168,18 +169,19 @@ func (s *Store) UpsertChannel(ctx context.Context, youtubeChannelID, title, refr
 	nowTime := time.Now()
 	now := formatTime(nowTime)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO channels (youtube_channel_id, title, owner_user_id, refresh_token_enc,
+		INSERT INTO channels (youtube_channel_id, title, handle, owner_user_id, refresh_token_enc,
 			status, last_checked_at, last_error, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)
 		ON CONFLICT(youtube_channel_id) DO UPDATE SET
 			title = excluded.title,
+			handle = excluded.handle,
 			owner_user_id = excluded.owner_user_id,
 			refresh_token_enc = excluded.refresh_token_enc,
 			status = excluded.status,
 			last_checked_at = excluded.last_checked_at,
 			last_error = '',
 			updated_at = excluded.updated_at`,
-		youtubeChannelID, title, ownerUserID, refreshTokenEnc, StatusConnected, now, now, now); err != nil {
+		youtubeChannelID, title, handle, ownerUserID, refreshTokenEnc, StatusConnected, now, now, now); err != nil {
 		if isUniqueViolation(err) {
 			return Channel{}, ErrUserAlreadyHasChannel
 		}
@@ -273,11 +275,12 @@ func (s *Store) UpdateChannelStatus(ctx context.Context, id int64, status, lastE
 	return err
 }
 
-// UpdateChannelTitle memperbarui judul channel dari Google.
-func (s *Store) UpdateChannelTitle(ctx context.Context, id int64, title string) error {
+// UpdateChannelIdentity memperbarui judul + handle channel dari
+// Google (jalur Cek Ulang; mengisi handle channel lama).
+func (s *Store) UpdateChannelIdentity(ctx context.Context, id int64, title, handle string) error {
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE channels SET title = ?, updated_at = ? WHERE id = ?`,
-		title, formatTime(time.Now()), id)
+		UPDATE channels SET title = ?, handle = ?, updated_at = ? WHERE id = ?`,
+		title, handle, formatTime(time.Now()), id)
 	return err
 }
 

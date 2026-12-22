@@ -141,7 +141,7 @@ func TestErrorKuotaDanIdentitas(t *testing.T) {
 			if r.URL.Query().Get("mine") != "true" {
 				t.Errorf("channels.list tanpa mine=true: %s", r.URL)
 			}
-			io.WriteString(w, `{"items":[{"id":"UC123","snippet":{"title":"Channel Satu"}},{"id":"UC456","snippet":{"title":"Channel Dua"}}]}`)
+			io.WriteString(w, `{"items":[{"id":"UC123","snippet":{"title":"Channel Satu","customUrl":"@ChannelSatu"}},{"id":"UC456","snippet":{"title":"Channel Dua"}}]}`)
 		case "/revoke":
 			body, _ := io.ReadAll(r.Body)
 			form, _ := url.ParseQuery(string(body))
@@ -160,7 +160,7 @@ func TestErrorKuotaDanIdentitas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(channels) != 2 || channels[0].ID != "UC123" || channels[1].Title != "Channel Dua" {
+	if len(channels) != 2 || channels[0].ID != "UC123" || channels[0].Handle != "ChannelSatu" || channels[1].Title != "Channel Dua" || channels[1].Handle != "" {
 		t.Errorf("channels = %+v", channels)
 	}
 

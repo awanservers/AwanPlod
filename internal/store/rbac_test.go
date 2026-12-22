@@ -24,19 +24,19 @@ func TestSatuAkunSatuChannelStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token", operator.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token", operator.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Akun sama, channel lain: ditolak.
-	if _, err := st.UpsertChannel(ctx, "UC999", "Channel Lain", "v1.token", operator.ID); !errors.Is(err, store.ErrUserAlreadyHasChannel) {
+	if _, err := st.UpsertChannel(ctx, "UC999", "Channel Lain", "", "v1.token", operator.ID); !errors.Is(err, store.ErrUserAlreadyHasChannel) {
 		t.Errorf("channel kedua akun sama = %v, mau ErrUserAlreadyHasChannel", err)
 	}
 	// Channel sama, akun lain: ditolak.
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token", admin.ID); !errors.Is(err, store.ErrChannelOwnedByOther) {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token", admin.ID); !errors.Is(err, store.ErrChannelOwnedByOther) {
 		t.Errorf("channel sama akun lain = %v, mau ErrChannelOwnedByOther", err)
 	}
 	// Tautkan ulang channel yang sama oleh pemiliknya: boleh.
-	again, err := st.UpsertChannel(ctx, "UC123", "Channel Satu Baru", "v1.token-baru", operator.ID)
+	again, err := st.UpsertChannel(ctx, "UC123", "Channel Satu Baru", "", "v1.token-baru", operator.ID)
 	if err != nil || again.OwnerUserID != operator.ID || again.OwnerUsername != "operator" {
 		t.Errorf("tautkan ulang pemilik = %+v, %v", again, err)
 	}
@@ -52,7 +52,7 @@ func TestSatuAkunSatuChannelStore(t *testing.T) {
 	if err := st.DeleteChannel(ctx, own.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertChannel(ctx, "UC999", "Channel Lain", "v1.token", operator.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC999", "Channel Lain", "", "v1.token", operator.ID); err != nil {
 		t.Errorf("tautkan sesudah putus harus boleh: %v", err)
 	}
 }
@@ -167,7 +167,7 @@ func TestPasangkanChannelLegacyPindahOwnerTugasAktif(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "v1.token", temp.ID)
+	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "", "v1.token", temp.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestPasangkanChannelLegacyPindahOwnerTugasAktif(t *testing.T) {
 	}
 
 	// Admin memasangkan channel legacy ke user2 lewat tautkan ulang.
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "v1.token-baru", user2.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "", "v1.token-baru", user2.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -292,7 +292,7 @@ func TestPasangkanChannelOwnerTugasNullPindahKePemilikBaru(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "v1.token", temp.ID)
+	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "", "v1.token", temp.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestPasangkanChannelOwnerTugasNullPindahKePemilikBaru(t *testing.T) {
 		t.Fatalf("sesudah pemilik dihapus tugas owner %d channel owner %d, mau 0/0",
 			task.OwnerUserID, channel.OwnerUserID)
 	}
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "v1.token-baru", user2.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Legacy", "", "v1.token-baru", user2.ID); err != nil {
 		t.Fatal(err)
 	}
 	task, _ = st.TaskByID(ctx, task.ID)

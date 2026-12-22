@@ -100,7 +100,7 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 			for _, ch := range mock.channels {
 				items = append(items, map[string]any{
 					"id":      ch.ID,
-					"snippet": map[string]any{"title": ch.Title},
+					"snippet": map[string]any{"title": ch.Title, "customUrl": "@" + ch.Handle},
 				})
 			}
 			json.NewEncoder(w).Encode(map[string]any{"items": items})
@@ -456,11 +456,11 @@ func TestChannelBrandBanyakDitolakDanPutusTidakRevokeBersama(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch1, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", enc, adminUser.ID)
+	ch1, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", enc, adminUser.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch2, err := st.UpsertChannel(ctx, "UC456", "Channel Dua", enc, operator.ID)
+	ch2, err := st.UpsertChannel(ctx, "UC456", "Channel Dua", "", enc, operator.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -939,10 +939,10 @@ func TestRotasiRefreshTokenTersimpanKeBarisTerkait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", enc, adminUser.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", enc, adminUser.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertChannel(ctx, "UC456", "Channel Dua", enc, operator.ID); err != nil {
+	if _, err := st.UpsertChannel(ctx, "UC456", "Channel Dua", "", enc, operator.ID); err != nil {
 		t.Fatal(err)
 	}
 	mock.mu.Lock()
@@ -1000,5 +1000,49 @@ func TestOriginPublikDipinUntukRedirectURI(t *testing.T) {
 	}
 	if strings.Contains(body, "host-asing.example/oauth/callback") {
 		t.Error("Redirect URI mengikuti Host request padahal origin dipin")
+	}
+}
+
+// Handle + link publik di menu Channel: sesudah tautkan handle tampil
+// sebagai link; channel lama tanpa handle menampilkan link berbasis
+// ID, lalu Cek Ulang mengisi handle-nya.
+func TestHandleChannelTampilDanTerisiSaatCekUlang(t *testing.T) {
+	st, handler, mock := newGoogleTestServer(t, web.Options{})
+	admin := adminClient(t, handler)
+	mustSaveCredentials(t, admin)
+
+	// Channel lama: tertaut sebelum fitur handle, handle kosong.
+	mock.mu.Lock()
+	mock.channels = []googleapi.Channel{{ID: "UC123", Title: "Channel Satu"}}
+	mock.mu.Unlock()
+	linkChannel(t, admin)
+	_, body := admin.do(http.MethodGet, "/channel", nil)
+	if !strings.Contains(body, `href="https://www.youtube.com/channel/UC123"`) {
+		t.Errorf("channel tanpa handle harus menampilkan link publik berbasis ID:\n%s", body)
+	}
+	channels, _ := st.ListChannels(context.Background())
+	if len(channels) != 1 || channels[0].Handle != "" {
+		t.Fatalf("channel lama = %+v, mau handle kosong", channels)
+	}
+
+	// Google kini mengembalikan customUrl; Cek Ulang mengisi handle.
+	mock.mu.Lock()
+	mock.channels = []googleapi.Channel{{ID: "UC123", Title: "Channel Satu", Handle: "ChannelSatu"}}
+	mock.mu.Unlock()
+	resp, _ := admin.do(http.MethodPost, fmt.Sprintf("/channel/%d/cek", channels[0].ID),
+		url.Values{"csrf_token": {csrfFrom(t, body)}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("cek ulang = %d, mau 303", resp.StatusCode)
+	}
+	channels, _ = st.ListChannels(context.Background())
+	if channels[0].Handle != "ChannelSatu" {
+		t.Errorf("handle sesudah cek ulang = %q, mau ChannelSatu", channels[0].Handle)
+	}
+	_, body = admin.do(http.MethodGet, "/channel", nil)
+	if !strings.Contains(body, `href="https://www.youtube.com/@ChannelSatu" target="_blank" rel="noopener">@ChannelSatu</a>`) {
+		t.Errorf("handle harus tampil sebagai link publik:\n%s", body)
+	}
+	if !strings.Contains(body, "ID UC123") {
+		t.Errorf("ID tetap tampil di samping handle:\n%s", body)
 	}
 }

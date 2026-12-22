@@ -25,7 +25,7 @@ func TestSetUserActiveOwnerChannelWalauOwnerTugasBeda(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "v1.token", user2.ID)
+	channel, err := st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token", user2.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
