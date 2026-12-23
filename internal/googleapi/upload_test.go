@@ -74,7 +74,7 @@ func TestSesiResumableInsertPrivatePublishAt(t *testing.T) {
 	if uri != sessionURI {
 		t.Fatalf("URI sesi = %q", uri)
 	}
-	for _, want := range []string{"uploadType=resumable", "part=snippet%2Cstatus", "notifySubscribers=false"} {
+	for _, want := range []string{"uploadType=resumable", "part=snippet%2Cstatus%2CpaidProductPlacementDetails", "notifySubscribers=false"} {
 		if !strings.Contains(insertQuery, want) {
 			t.Errorf("query insert %q tidak mengandung %q", insertQuery, want)
 		}
@@ -92,6 +92,10 @@ func TestSesiResumableInsertPrivatePublishAt(t *testing.T) {
 		status["selfDeclaredMadeForKids"] != false ||
 		status["containsSyntheticMedia"] != true {
 		t.Errorf("status insert harus private+publishAt+deklarasi, dapat %v", status)
+	}
+	paid := insertBody["paidProductPlacementDetails"].(map[string]any)
+	if paid["hasPaidProductPlacement"] != false {
+		t.Errorf("deklarasi promosi berbayar harus eksplisit false, dapat %v", paid)
 	}
 
 	progress, err := client.UploadChunk(ctx, "token-yt", uri, 0, 8, "video/mp4", []byte("abcd"))

@@ -104,6 +104,12 @@ func (c *Client) StartResumableUpload(ctx context.Context, accessToken string, m
 			"categoryId":  meta.CategoryID,
 		},
 		"status": videoStatusJSON(meta.PublishAt, meta.MadeForKids, meta.ContainsSynthetic),
+		// Channel user tidak pernah memuat promosi berbayar; deklarasi
+		// eksplisit false wajib sejak 2026-11-16 (kosong = belum
+		// dideklarasikan, bukan "tidak ada").
+		"paidProductPlacementDetails": map[string]any{
+			"hasPaidProductPlacement": false,
+		},
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -111,7 +117,7 @@ func (c *Client) StartResumableUpload(ctx context.Context, accessToken string, m
 	}
 	q := url.Values{
 		"uploadType":        {"resumable"},
-		"part":              {"snippet,status"},
+		"part":              {"snippet,status,paidProductPlacementDetails"},
 		"notifySubscribers": {"false"},
 	}
 	rawURL := c.uploadBaseURL() + "/videos?" + q.Encode()
