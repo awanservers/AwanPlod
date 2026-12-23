@@ -56,6 +56,11 @@ const (
 	// DefaultAnalyticsBaseURL adalah pangkal YouTube Analytics API v2
 	// (reports.query performa per video, menu Laporan).
 	DefaultAnalyticsBaseURL = "https://youtubeanalytics.googleapis.com/v2"
+	// DefaultReportingBaseURL adalah pangkal YouTube Reporting API v1
+	// (laporan harian CSV impressions/CTR, menu Laporan). API ini
+	// harus di-enable tersendiri di Google Cloud, scope sama dengan
+	// Analytics (yt-analytics.readonly).
+	DefaultReportingBaseURL = "https://youtubereporting.googleapis.com/v1"
 )
 
 // maxResponseBytes membatasi body respons Google yang dibaca. Respons
@@ -74,6 +79,9 @@ type Client struct {
 	// AnalyticsBaseURL adalah pangkal YouTube Analytics API;
 	// kosong berarti bawaan Google.
 	AnalyticsBaseURL string
+	// ReportingBaseURL adalah pangkal YouTube Reporting API;
+	// kosong berarti bawaan Google.
+	ReportingBaseURL string
 	// DriveUserContentURL adalah endpoint unduhan publik link
 	// berbagi; kosong berarti bawaan Google.
 	DriveUserContentURL string
@@ -119,6 +127,13 @@ func (c *Client) analyticsBaseURL() string {
 		return strings.TrimSuffix(c.AnalyticsBaseURL, "/")
 	}
 	return DefaultAnalyticsBaseURL
+}
+
+func (c *Client) reportingBaseURL() string {
+	if c != nil && c.ReportingBaseURL != "" {
+		return strings.TrimSuffix(c.ReportingBaseURL, "/")
+	}
+	return DefaultReportingBaseURL
 }
 
 func (c *Client) uploadBaseURL() string {

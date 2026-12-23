@@ -19,6 +19,16 @@ type VideoInfo struct {
 	PublishAt   time.Time // jadwal tayang; nol bila tidak terjadwal
 	ViewCount   int64     // seumur video, dari statistics
 	LikeCount   int64
+	// Restriksi dari Data API. Klaim Content ID yang tidak memblokir
+	// TIDAK tersedia untuk channel biasa (wilayah content owner),
+	// jadi field ini hanya yang API benar-benar katakan.
+	UploadStatus    string   // processed, rejected, failed, ...
+	FailureReason   string   // mis. copyright, duplicate
+	RejectionReason string   // mis. copyright, inappropriate
+	RegionBlocked   []string // kode negara tempat video diblokir
+	RegionAllowed   []string // bila ada, video hanya boleh di negara ini
+	AgeRestricted   bool     // contentRating.ytRating = ytAgeRestricted
+	LicensedContent bool
 }
 
 // VideoMetrics adalah performa satu video dari YouTube Analytics API
@@ -103,7 +113,7 @@ func (c *Client) ListChannelVideos(ctx context.Context, accessToken, channelID s
 			end = len(ids)
 		}
 		vq := url.Values{
-			"part": {"snippet,status,statistics"},
+			"part": {"snippet,status,statistics,contentDetails"},
 			"id":   {strings.Join(ids[start:end], ",")},
 		}
 		var payload struct {
@@ -114,9 +124,22 @@ func (c *Client) ListChannelVideos(ctx context.Context, accessToken, channelID s
 					PublishedAt time.Time `json:"publishedAt"`
 				} `json:"snippet"`
 				Status struct {
-					PrivacyStatus string    `json:"privacyStatus"`
-					PublishAt     time.Time `json:"publishAt"`
+					PrivacyStatus   string    `json:"privacyStatus"`
+					PublishAt       time.Time `json:"publishAt"`
+					UploadStatus    string    `json:"uploadStatus"`
+					FailureReason   string    `json:"failureReason"`
+					RejectionReason string    `json:"rejectionReason"`
 				} `json:"status"`
+				ContentDetails struct {
+					LicensedContent   bool `json:"licensedContent"`
+					RegionRestriction struct {
+						Allowed []string `json:"allowed"`
+						Blocked []string `json:"blocked"`
+					} `json:"regionRestriction"`
+					ContentRating struct {
+						YTRating string `json:"ytRating"`
+					} `json:"contentRating"`
+				} `json:"contentDetails"`
 				Statistics struct {
 					ViewCount string `json:"viewCount"`
 					LikeCount string `json:"likeCount"`
@@ -131,13 +154,20 @@ func (c *Client) ListChannelVideos(ctx context.Context, accessToken, channelID s
 				continue
 			}
 			byID[item.ID] = VideoInfo{
-				ID:          item.ID,
-				Title:       item.Snippet.Title,
-				PublishedAt: item.Snippet.PublishedAt,
-				Privacy:     item.Status.PrivacyStatus,
-				PublishAt:   item.Status.PublishAt,
-				ViewCount:   parseCount(item.Statistics.ViewCount),
-				LikeCount:   parseCount(item.Statistics.LikeCount),
+				ID:              item.ID,
+				Title:           item.Snippet.Title,
+				PublishedAt:     item.Snippet.PublishedAt,
+				Privacy:         item.Status.PrivacyStatus,
+				PublishAt:       item.Status.PublishAt,
+				ViewCount:       parseCount(item.Statistics.ViewCount),
+				LikeCount:       parseCount(item.Statistics.LikeCount),
+				UploadStatus:    item.Status.UploadStatus,
+				FailureReason:   item.Status.FailureReason,
+				RejectionReason: item.Status.RejectionReason,
+				RegionBlocked:   item.ContentDetails.RegionRestriction.Blocked,
+				RegionAllowed:   item.ContentDetails.RegionRestriction.Allowed,
+				AgeRestricted:   item.ContentDetails.ContentRating.YTRating == "ytAgeRestricted",
+				LicensedContent: item.ContentDetails.LicensedContent,
 			}
 		}
 	}
@@ -231,6 +261,102 @@ func cellFloat(row []any, col map[string]int, name string) float64 {
 
 func cellInt(row []any, col map[string]int, name string) int64 {
 	return int64(cellFloat(row, col, name))
+}
+
+// ChannelSubscriberCount mengambil total subscriber channel
+// (channels.list statistics). hidden=true bila channel menyembunyikan
+// jumlah subscriber; totalnya lalu tidak bermakna.
+func (c *Client) ChannelSubscriberCount(ctx context.Context, accessToken, channelID string) (total int64, hidden bool, err error) {
+	q := url.Values{"part": {"statistics"}, "id": {channelID}}
+	var payload struct {
+		Items []struct {
+			Statistics struct {
+				SubscriberCount       string `json:"subscriberCount"`
+				HiddenSubscriberCount bool   `json:"hiddenSubscriberCount"`
+			} `json:"statistics"`
+		} `json:"items"`
+	}
+	if err := c.getJSON(ctx, c.youtubeBaseURL()+"/channels?"+q.Encode(), accessToken, &payload); err != nil {
+		return 0, false, err
+	}
+	if len(payload.Items) == 0 {
+		return 0, false, &Error{Code: "notFound", Status: http.StatusNotFound, Message: humanMessage("notFound", http.StatusNotFound)}
+	}
+	st := payload.Items[0].Statistics
+	return parseCount(st.SubscriberCount), st.HiddenSubscriberCount, nil
+}
+
+// SubscriberChange mengambil perubahan subscriber channel pada
+// rentang tanggal (gained - lost, channel-level tanpa dimensi).
+func (c *Client) SubscriberChange(ctx context.Context, accessToken, channelID string, start, end time.Time) (int64, error) {
+	q := url.Values{
+		"ids":       {"channel==" + channelID},
+		"startDate": {start.Format("2006-01-02")},
+		"endDate":   {end.Format("2006-01-02")},
+		"metrics":   {"subscribersGained,subscribersLost"},
+	}
+	var payload struct {
+		ColumnHeaders []struct {
+			Name string `json:"name"`
+		} `json:"columnHeaders"`
+		Rows [][]any `json:"rows"`
+	}
+	if err := c.getJSON(ctx, c.analyticsBaseURL()+"/reports?"+q.Encode(), accessToken, &payload); err != nil {
+		return 0, err
+	}
+	col := make(map[string]int, len(payload.ColumnHeaders))
+	for i, h := range payload.ColumnHeaders {
+		col[h.Name] = i
+	}
+	if len(payload.Rows) == 0 {
+		return 0, nil
+	}
+	return cellInt(payload.Rows[0], col, "subscribersGained") -
+		cellInt(payload.Rows[0], col, "subscribersLost"), nil
+}
+
+// TrafficSource adalah views satu sumber traffic untuk satu video.
+type TrafficSource struct {
+	Source string // nilai insightTrafficSourceType, mis. BROWSE
+	Views  int64
+}
+
+// TrafficPerVideo mengambil views per sumber traffic per video
+// (dimensions=video,insightTrafficSourceType) pada rentang tanggal.
+// Satu query untuk semua video channel; pemanggil mengambil top-2.
+func (c *Client) TrafficPerVideo(ctx context.Context, accessToken, channelID string, start, end time.Time) (map[string][]TrafficSource, error) {
+	q := url.Values{
+		"ids":        {"channel==" + channelID},
+		"startDate":  {start.Format("2006-01-02")},
+		"endDate":    {end.Format("2006-01-02")},
+		"dimensions": {"video,insightTrafficSourceType"},
+		"metrics":    {"views"},
+		"maxResults": {"10000"},
+		"sort":       {"-views"},
+	}
+	var payload struct {
+		ColumnHeaders []struct {
+			Name string `json:"name"`
+		} `json:"columnHeaders"`
+		Rows [][]any `json:"rows"`
+	}
+	if err := c.getJSON(ctx, c.analyticsBaseURL()+"/reports?"+q.Encode(), accessToken, &payload); err != nil {
+		return nil, err
+	}
+	col := make(map[string]int, len(payload.ColumnHeaders))
+	for i, h := range payload.ColumnHeaders {
+		col[h.Name] = i
+	}
+	out := map[string][]TrafficSource{}
+	for _, row := range payload.Rows {
+		id := cellString(row, col, "video")
+		src := cellString(row, col, "insightTrafficSourceType")
+		if id == "" || src == "" {
+			continue
+		}
+		out[id] = append(out[id], TrafficSource{Source: src, Views: cellInt(row, col, "views")})
+	}
+	return out, nil
 }
 
 // IsAnalyticsUnavailable melaporkan penolakan Analytics API yang

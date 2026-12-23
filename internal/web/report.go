@@ -20,11 +20,27 @@ import (
 // Ulang (?segar=1) memaksa ambil baru.
 const reportCacheTTL = 30 * time.Minute
 
+// Keadaan data impressions (Reporting API) untuk catatan panel.
+const (
+	reachReady       = "ready"       // ada data tersimpan
+	reachWaiting     = "waiting"     // job ada, laporan pertama belum siap
+	reachUnavailable = "unavailable" // Reporting API belum di-enable / izin kurang
+	reachError       = "error"       // sinkron gagal sementara, data lama tetap tampil
+)
+
 type reportBundle struct {
-	videos    []googleapi.VideoInfo
-	metrics   map[string]googleapi.VideoMetrics
-	analytics bool // false = izin analytics belum ada / API belum aktif
-	fetchedAt time.Time
+	videos         []googleapi.VideoInfo
+	metrics        map[string]googleapi.VideoMetrics
+	analytics      bool // false = izin analytics belum ada / API belum aktif
+	reach          map[string]store.ReachAggregate
+	reachState     string
+	traffic        map[string][]googleapi.TrafficSource
+	subsTotal      int64
+	subsHidden     bool
+	subsKnown      bool
+	subsDelta      int64
+	subsDeltaKnown bool
+	fetchedAt      time.Time
 }
 
 type reportRow struct {
@@ -33,11 +49,15 @@ type reportRow struct {
 	Published   string // tanggal tayang, zona browser via data-publish-at
 	PublishedAt string // RFC3339 untuk data-publish-at
 	Views       string
+	Impressions string
+	CTR         string
 	WatchHours  string
 	AvgDuration string
 	AvgPercent  string
 	Subs        string
 	Likes       string
+	Traffic     string
+	Restriction string
 }
 
 type stockRow struct {
@@ -60,6 +80,8 @@ type reportView struct {
 	StockCount   int
 	NoChannel    bool
 	NoAnalytics  bool
+	ReachNote    string
+	SubsLine     string
 	FetchedAt    string
 }
 
@@ -79,7 +101,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request, user *stor
 		view.Range = rangeKey
 	}
 	switch sortKey := r.URL.Query().Get("urut"); sortKey {
-	case "terbaru", "views", "watchtime", "persen":
+	case "terbaru", "views", "watchtime", "persen", "impressions", "ctr":
 		view.Sort = sortKey
 	}
 	view.Search = strings.TrimSpace(r.URL.Query().Get("cari"))
@@ -147,6 +169,8 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request, user *stor
 		return
 	}
 	view.NoAnalytics = !bundle.analytics
+	view.ReachNote = reachNote(bundle.reachState)
+	view.SubsLine = subsLine(bundle)
 	view.FetchedAt = formatWaktu(bundle.fetchedAt)
 	now := s.nowTime()
 	allRows := buildReportRows(bundle, view.Sort, view.Search, now)
@@ -186,7 +210,9 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 			return cached, nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// 90 detik: sinkron reach pertama bisa mengunduh historical
+	// 30 laporan harian sekaligus.
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	token, err := s.accessTokenFor(ctx, secretbox.ContextChannelRefreshToken,
 		ch.RefreshTokenEnc, googleapi.UploadScopes)
@@ -199,7 +225,12 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 	}
 	now := s.nowTime()
 	start, end := reportRange(rangeKey, now)
-	bundle := reportBundle{videos: videos, fetchedAt: now}
+	bundle := reportBundle{videos: videos, fetchedAt: now, reachState: reachWaiting}
+	// Total subscriber: konteks header. Gagal = header disembunyikan,
+	// laporan tetap jalan.
+	if total, hidden, err := s.google.ChannelSubscriberCount(ctx, token, ch.YouTubeChannelID); err == nil {
+		bundle.subsTotal, bundle.subsHidden, bundle.subsKnown = total, hidden, true
+	}
 	metrics, err := s.google.AnalyticsPerVideo(ctx, token, ch.YouTubeChannelID, start, end)
 	switch {
 	case err == nil:
@@ -210,6 +241,29 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 	default:
 		return reportBundle{}, err
 	}
+	if bundle.analytics {
+		// Sumber traffic + perubahan subscriber 28 hari: pelengkap,
+		// kegagalannya tidak menggagalkan laporan utama.
+		if traffic, err := s.google.TrafficPerVideo(ctx, token, ch.YouTubeChannelID, start, end); err == nil {
+			bundle.traffic = traffic
+		}
+		s28, e28 := reportRange("28", now)
+		if delta, err := s.google.SubscriberChange(ctx, token, ch.YouTubeChannelID, s28, e28); err == nil {
+			bundle.subsDelta, bundle.subsDeltaKnown = delta, true
+		}
+		bundle.reachState = s.syncReach(ctx, token, ch)
+	}
+	// Agregat reach dari SQLite (data lama tetap tampil walau
+	// sinkron barusan gagal / izin belum aktif).
+	if agg, err := s.store.ReachAggregates(ctx, ch.YouTubeChannelID,
+		start.Format("2006-01-02"), end.Format("2006-01-02")); err == nil {
+		bundle.reach = agg
+	}
+	if bundle.reachState == reachWaiting {
+		if has, err := s.store.ReachHasData(ctx, ch.YouTubeChannelID); err == nil && has {
+			bundle.reachState = reachReady
+		}
+	}
 	s.reportMu.Lock()
 	if s.reportCache == nil {
 		s.reportCache = map[string]reportBundle{}
@@ -217,6 +271,114 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 	s.reportCache[key] = bundle
 	s.reportMu.Unlock()
 	return bundle, nil
+}
+
+// maxReachDownloads membatasi unduhan CSV per sinkronisasi:
+// historical 30 hari + beberapa hari terbaru cukup sekali jalan.
+const maxReachDownloads = 40
+
+// syncReach memastikan job Reporting API ada lalu mengunduh laporan
+// reach yang belum diproses ke SQLite. Mengembalikan keadaan untuk
+// catatan panel; kegagalan tidak menggagalkan Laporan.
+func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) string {
+	jobID, created, err := s.google.EnsureReachJob(ctx, token)
+	if err != nil {
+		if googleapi.IsAnalyticsUnavailable(err) {
+			return reachUnavailable
+		}
+		return reachError
+	}
+	if created {
+		// Job baru: laporan pertama maks 48 jam, historical
+		// 30 hari menyusul. Belum ada yang bisa diunduh.
+		return reachWaiting
+	}
+	reports, err := s.google.ListReachReports(ctx, token, jobID)
+	if err != nil {
+		if googleapi.IsAnalyticsUnavailable(err) {
+			return reachUnavailable
+		}
+		return reachError
+	}
+	// Periode sama bisa muncul dua kali (backfill): yang createTime
+	// paling baru yang diproses, yang lama dilewati.
+	latest := map[string]googleapi.ReachReport{}
+	for _, rep := range reports {
+		key := rep.StartTime.Format(time.RFC3339) + "|" + rep.EndTime.Format(time.RFC3339)
+		if old, ok := latest[key]; !ok || rep.CreateTime.After(old.CreateTime) {
+			latest[key] = rep
+		}
+	}
+	pending := make([]googleapi.ReachReport, 0, len(latest))
+	for _, rep := range latest {
+		done, err := s.store.ReachReportProcessed(ctx, rep.ID)
+		if err == nil && !done {
+			pending = append(pending, rep)
+		}
+	}
+	// Terbaru dulu agar data paling segar masuk lebih dulu bila
+	// batas unduhan tercapai.
+	sort.Slice(pending, func(i, j int) bool {
+		return pending[i].StartTime.After(pending[j].StartTime)
+	})
+	downloaded := 0
+	for _, rep := range pending {
+		if downloaded >= maxReachDownloads {
+			break
+		}
+		rows, err := s.google.DownloadReachReport(ctx, token, rep.DownloadURL)
+		if err != nil {
+			return reachError
+		}
+		days := make([]store.ReachDay, 0, len(rows))
+		for _, row := range rows {
+			days = append(days, store.ReachDay{
+				VideoID: row.VideoID, Date: row.Date,
+				Impressions: row.Impressions, Clicks: row.Clicks,
+			})
+		}
+		if err := s.store.SaveReachReport(ctx, ch.YouTubeChannelID, rep.ID,
+			rep.StartTime, rep.EndTime, rep.CreateTime, days); err != nil {
+			return reachError
+		}
+		downloaded++
+	}
+	if has, err := s.store.ReachHasData(ctx, ch.YouTubeChannelID); err == nil && has {
+		return reachReady
+	}
+	return reachWaiting
+}
+
+func reachNote(state string) string {
+	switch state {
+	case reachWaiting:
+		return "Impressions dan CTR menunggu laporan pertama YouTube Reporting API: siap maks 48 jam sesudah job dibuat, data 30 hari ke belakang menyusul bertahap."
+	case reachUnavailable:
+		return "Impressions dan CTR belum bisa diambil: admin perlu mengaktifkan YouTube Reporting API di Google Cloud project AwanPlod (Pengaturan, Panduan Google Cloud), lalu buka Laporan lagi. Izin channel tidak perlu ditautkan ulang untuk ini."
+	case reachError:
+		return "Sinkronisasi impressions terakhir gagal; angka yang tampil adalah data tersimpan terakhir. Coba Muat Ulang."
+	}
+	return ""
+}
+
+func subsLine(bundle reportBundle) string {
+	if !bundle.subsKnown {
+		return ""
+	}
+	if bundle.subsHidden {
+		return "Subscriber disembunyikan channel"
+	}
+	line := "Subscriber " + formatCount(bundle.subsTotal)
+	if bundle.subsDeltaKnown {
+		delta := bundle.subsDelta
+		sign := "+"
+		if delta < 0 {
+			sign = "-"
+			delta = -delta
+		}
+		line += " · 28 hari " + sign + formatCount(delta)
+	}
+	return line
 }
 
 // reportRange memetakan pilihan rentang ke tanggal inklusif.
@@ -240,6 +402,7 @@ type reportEntry struct {
 	video   googleapi.VideoInfo
 	metrics googleapi.VideoMetrics
 	has     bool
+	reach   store.ReachAggregate
 }
 
 // buildReportRows menyusun baris performa: video yang sudah tayang,
@@ -255,7 +418,7 @@ func buildReportRows(bundle reportBundle, sortKey, search string, now time.Time)
 			continue
 		}
 		m, has := bundle.metrics[v.ID]
-		entries = append(entries, reportEntry{video: v, metrics: m, has: has})
+		entries = append(entries, reportEntry{video: v, metrics: m, has: has, reach: bundle.reach[v.ID]})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		switch sortKey {
@@ -265,6 +428,10 @@ func buildReportRows(bundle reportBundle, sortKey, search string, now time.Time)
 			return entries[i].metrics.EstimatedMinutesWatch > entries[j].metrics.EstimatedMinutesWatch
 		case "persen":
 			return entries[i].metrics.AverageViewPercentage > entries[j].metrics.AverageViewPercentage
+		case "impressions":
+			return entries[i].reach.Impressions > entries[j].reach.Impressions
+		case "ctr":
+			return ctrOf(entries[i].reach) > ctrOf(entries[j].reach)
 		default: // terbaru
 			return entries[i].video.PublishedAt.After(entries[j].video.PublishedAt)
 		}
@@ -281,6 +448,23 @@ func buildReportRows(bundle reportBundle, sortKey, search string, now time.Time)
 			AvgDuration: "-",
 			AvgPercent:  "-",
 			Subs:        "-",
+			Traffic:     trafficLabel(bundle.traffic[e.video.ID]),
+			Restriction: restrictionLabel(e.video),
+		}
+		switch bundle.reachState {
+		case reachReady:
+			row.Impressions = formatCount(e.reach.Impressions)
+			if e.reach.Impressions > 0 {
+				row.CTR = fmt.Sprintf("%.1f%%", ctrOf(e.reach)*100)
+			} else {
+				row.CTR = "-"
+			}
+		case reachWaiting:
+			row.Impressions = "menunggu data"
+			row.CTR = "-"
+		default:
+			row.Impressions = "-"
+			row.CTR = "-"
 		}
 		if bundle.analytics {
 			// Rentang dipilih: angka analytics rentang itu, bukan
@@ -352,6 +536,126 @@ func formatWatchHours(minutes int64) string {
 		return fmt.Sprintf("%.1f", hours)
 	}
 	return formatCount(int64(hours + 0.5))
+}
+
+// ctrOf adalah CTR agregat tertimbang impressions; video tanpa
+// impressions CTR-nya 0 dan kalah dari yang punya data saat sort.
+func ctrOf(reach store.ReachAggregate) float64 {
+	if reach.Impressions <= 0 {
+		return 0
+	}
+	return reach.Clicks / float64(reach.Impressions)
+}
+
+var trafficLabels = map[string]string{
+	"BROWSE":        "Beranda",
+	"SUGGESTED":     "Disarankan",
+	"SEARCH":        "Pencarian",
+	"EXTERNAL":      "Eksternal",
+	"PLAYLIST":      "Playlist",
+	"SUBSCRIBED":    "Subscription",
+	"SHORTS":        "Shorts",
+	"CHANNEL":       "Channel",
+	"NOTIFICATION":  "Notifikasi",
+	"END_SCREEN":    "End screen",
+	"VIDEO_REMIXES": "Remix",
+	"ADVERTISING":   "Iklan",
+	"OTHER":         "Lainnya",
+	"NO_LINK_OTHER": "Lainnya",
+	"RELATED_VIDEO": "Disarankan",
+	"YT_SEARCH":     "Pencarian",
+	"YT_CHANNEL":    "Channel",
+	"YT_OTHER_PAGE": "Halaman YouTube lain",
+	"SUBSCRIBER":    "Subscription",
+	"HASHTAG":       "Hashtag",
+	"SOUND_PAGE":    "Halaman suara",
+	"PRODUCT_PAGE":  "Halaman produk",
+	"LIVE_REDIRECT": "Live redirect",
+	"CAMPAIGN_CARD": "Kartu kampanye",
+	"END_VIDEO":     "Akhir video",
+	"ANNOTATION":    "Anotasi",
+	"PROMOTED":      "Promosi",
+	"GOOGLE_SEARCH": "Google Search",
+	"VIRAL":         "Viral",
+	"EMBEDDED":      "Embed",
+}
+
+// trafficLabel merangkum dua sumber traffic teratas beserta porsi
+// views-nya, mis. "Beranda 62% · Pencarian 21%".
+func trafficLabel(sources []googleapi.TrafficSource) string {
+	if len(sources) == 0 {
+		return "-"
+	}
+	sorted := append([]googleapi.TrafficSource{}, sources...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Views > sorted[j].Views })
+	var total int64
+	for _, s := range sorted {
+		total += s.Views
+	}
+	if total <= 0 {
+		return "-"
+	}
+	var parts []string
+	for _, s := range sorted[:min(2, len(sorted))] {
+		label := trafficLabels[s.Source]
+		if label == "" {
+			label = s.Source
+		}
+		parts = append(parts, fmt.Sprintf("%s %.0f%%", label, float64(s.Views)/float64(total)*100))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// restrictionLabel menerjemahkan restriksi yang Data API laporkan.
+// Normal tampil "—": itu berarti API tidak melaporkan restriksi,
+// BUKAN jaminan bebas klaim Content ID (klaim non-blokir tidak
+// terlihat via API untuk channel biasa).
+func restrictionLabel(v googleapi.VideoInfo) string {
+	var parts []string
+	switch v.UploadStatus {
+	case "rejected":
+		parts = append(parts, "Ditolak"+reasonSuffix(v.RejectionReason))
+	case "failed":
+		parts = append(parts, "Gagal"+reasonSuffix(v.FailureReason))
+	case "deleted":
+		parts = append(parts, "Dihapus")
+	}
+	if len(v.RegionBlocked) > 0 {
+		parts = append(parts, fmt.Sprintf("Diblokir di %d negara", len(v.RegionBlocked)))
+	}
+	if len(v.RegionAllowed) > 0 {
+		parts = append(parts, fmt.Sprintf("Hanya %d negara", len(v.RegionAllowed)))
+	}
+	if v.AgeRestricted {
+		parts = append(parts, "Batasan umur")
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func reasonSuffix(reason string) string {
+	switch reason {
+	case "":
+		return ""
+	case "copyright":
+		return ": copyright"
+	case "duplicate":
+		return ": duplikat"
+	case "inappropriate":
+		return ": tidak pantas"
+	case "termsOfUse":
+		return ": pelanggaran ketentuan"
+	case "trademark":
+		return ": merek dagang"
+	case "legal":
+		return ": hukum"
+	case "claim":
+		return ": klaim"
+	default:
+		return ": " + reason
+	}
 }
 
 func formatDuration(seconds int64) string {

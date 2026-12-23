@@ -44,10 +44,19 @@ type mockGoogle struct {
 	// Fixture menu Laporan.
 	reportVideos   []googleapi.VideoInfo
 	reportMetrics  map[string]googleapi.VideoMetrics
+	reportTraffic  map[string][]googleapi.TrafficSource
+	subsTotal      int64
+	subsGained     int64
+	subsLost       int64
 	analyticsFail  bool
 	analyticsQuery url.Values
 	reportHits     int
-	revokedTokens       []string
+	// Fixture Reporting API (impressions/CTR).
+	reachJobExists  bool
+	reachJobCreates int
+	reachReports    []map[string]any // id/startTime/endTime/createTime; downloadUrl diisi handler
+	reachCSV        map[string]string
+	revokedTokens   []string
 	// privateFileIDs: file link berbagi yang menjawab halaman HTML
 	// login di endpoint usercontent (link belum anyone-with-link).
 	privateFileIDs map[string]bool
@@ -67,6 +76,11 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mock.mu.Lock()
 		defer mock.mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/reporting/download/") {
+			w.Header().Set("Content-Type", "text/csv")
+			io.WriteString(w, mock.reachCSV[strings.TrimPrefix(r.URL.Path, "/reporting/download/")])
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/token":
@@ -104,10 +118,15 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 		case "/youtube/channels":
 			items := []map[string]any{}
 			for _, ch := range mock.channels {
+				subs := mock.subsTotal
+				if subs == 0 {
+					subs = 1234
+				}
 				items = append(items, map[string]any{
-					"id":      ch.ID,
-					"snippet": map[string]any{"title": ch.Title, "customUrl": "@" + ch.Handle},
+					"id":             ch.ID,
+					"snippet":        map[string]any{"title": ch.Title, "customUrl": "@" + ch.Handle},
 					"contentDetails": map[string]any{"relatedPlaylists": map[string]any{"uploads": "UUuploads"}},
+					"statistics":     map[string]any{"subscriberCount": fmt.Sprint(subs), "hiddenSubscriberCount": false},
 				})
 			}
 			json.NewEncoder(w).Encode(map[string]any{"items": items})
@@ -134,11 +153,29 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 				if !v.PublishAt.IsZero() {
 					status["publishAt"] = v.PublishAt.UTC().Format(time.RFC3339)
 				}
+				if v.UploadStatus != "" {
+					status["uploadStatus"] = v.UploadStatus
+				}
+				if v.RejectionReason != "" {
+					status["rejectionReason"] = v.RejectionReason
+				}
+				if v.FailureReason != "" {
+					status["failureReason"] = v.FailureReason
+				}
+				contentDetails := map[string]any{"licensedContent": v.LicensedContent}
+				if len(v.RegionBlocked) > 0 || len(v.RegionAllowed) > 0 {
+					contentDetails["regionRestriction"] = map[string]any{
+						"blocked": v.RegionBlocked, "allowed": v.RegionAllowed}
+				}
+				if v.AgeRestricted {
+					contentDetails["contentRating"] = map[string]any{"ytRating": "ytAgeRestricted"}
+				}
 				items = append(items, map[string]any{
 					"id": v.ID,
 					"snippet": map[string]any{"title": v.Title,
 						"publishedAt": v.PublishedAt.UTC().Format(time.RFC3339)},
-					"status": status,
+					"status":         status,
+					"contentDetails": contentDetails,
 					"statistics": map[string]any{
 						"viewCount": fmt.Sprint(v.ViewCount),
 						"likeCount": fmt.Sprint(v.LikeCount),
@@ -147,10 +184,35 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 			}
 			json.NewEncoder(w).Encode(map[string]any{"items": items})
 		case "/analytics/reports":
-			mock.analyticsQuery = r.URL.Query()
 			if mock.analyticsFail {
 				w.WriteHeader(http.StatusForbidden)
 				io.WriteString(w, `{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}]}}`)
+				return
+			}
+			dimensions := r.URL.Query().Get("dimensions")
+			if dimensions == "video" {
+				mock.analyticsQuery = r.URL.Query()
+			}
+			if strings.Contains(dimensions, "insightTrafficSourceType") {
+				rows := []any{}
+				for id, sources := range mock.reportTraffic {
+					for _, src := range sources {
+						rows = append(rows, []any{id, src.Source, src.Views})
+					}
+				}
+				json.NewEncoder(w).Encode(map[string]any{
+					"columnHeaders": []map[string]any{
+						{"name": "video"}, {"name": "insightTrafficSourceType"}, {"name": "views"}},
+					"rows": rows,
+				})
+				return
+			}
+			if dimensions == "" {
+				json.NewEncoder(w).Encode(map[string]any{
+					"columnHeaders": []map[string]any{
+						{"name": "subscribersGained"}, {"name": "subscribersLost"}},
+					"rows": []any{[]any{mock.subsGained, mock.subsLost}},
+				})
 				return
 			}
 			rows := []any{}
@@ -167,6 +229,31 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 				},
 				"rows": rows,
 			})
+		case "/reporting/jobs":
+			if r.Method == http.MethodPost {
+				mock.reachJobCreates++
+				mock.reachJobExists = true
+				json.NewEncoder(w).Encode(map[string]any{
+					"id": "job1", "reportTypeId": "channel_reach_basic_a1"})
+				return
+			}
+			jobs := []any{}
+			if mock.reachJobExists {
+				jobs = append(jobs, map[string]any{
+					"id": "job1", "reportTypeId": "channel_reach_basic_a1"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"jobs": jobs})
+		case "/reporting/jobs/job1/reports":
+			reports := []any{}
+			for _, rep := range mock.reachReports {
+				clone := map[string]any{}
+				for k, v := range rep {
+					clone[k] = v
+				}
+				clone["downloadUrl"] = "http://" + r.Host + "/reporting/download/" + fmt.Sprint(rep["id"])
+				reports = append(reports, clone)
+			}
+			json.NewEncoder(w).Encode(map[string]any{"reports": reports})
 		case "/youtube/playlists":
 			if mock.playlistsFail {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -210,6 +297,7 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 		RevokeURL:           srv.URL + "/revoke",
 		YouTubeBaseURL:      srv.URL + "/youtube",
 		AnalyticsBaseURL:    srv.URL + "/analytics",
+		ReportingBaseURL:    srv.URL + "/reporting",
 		DriveUserContentURL: srv.URL + "/usercontent/download",
 	}
 }

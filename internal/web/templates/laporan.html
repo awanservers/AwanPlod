@@ -7,7 +7,7 @@
   <div class="empty-state"><p>Belum ada channel terhubung. <a href="/channel">Tautkan channel</a> dulu untuk melihat laporan.</p></div>
 </section>
 {{else}}
-<p class="subtitle">{{.ChannelTitle}}{{if .FetchedAt}} · data diambil {{.FetchedAt}}{{end}}</p>
+<p class="subtitle">{{.ChannelTitle}}{{if .SubsLine}} · {{.SubsLine}}{{end}}{{if .FetchedAt}} · data diambil {{.FetchedAt}}{{end}}</p>
 {{if .NoAnalytics}}<p class="warning" role="alert">Izin laporan performa belum aktif untuk channel ini. Tautkan ulang channel di menu <a href="/channel">Channel</a> untuk mengaktifkan laporan (admin: aktifkan juga YouTube Analytics API dan scope yt-analytics.readonly di Google Cloud, lihat Pengaturan, Panduan Google Cloud). Angka views dan likes di bawah masih seumur video.</p>{{end}}
 <div class="tabs tabs-wide" data-tabs>
   <div class="tablist" role="tablist" aria-label="Bagian laporan">
@@ -37,6 +37,8 @@
           <option value="views"{{if eq .Sort "views"}} selected{{end}}>Views tertinggi</option>
           <option value="watchtime"{{if eq .Sort "watchtime"}} selected{{end}}>Watch time tertinggi</option>
           <option value="persen"{{if eq .Sort "persen"}} selected{{end}}>% ditonton tertinggi</option>
+          <option value="impressions"{{if eq .Sort "impressions"}} selected{{end}}>Impressions tertinggi</option>
+          <option value="ctr"{{if eq .Sort "ctr"}} selected{{end}}>CTR tertinggi</option>
         </select>
       </label>
       <label>Cari judul
@@ -45,7 +47,8 @@
       <button type="submit" class="btn btn-primary">Terapkan</button>
       <button type="submit" class="btn" name="segar" value="1">Muat Ulang</button>
     </form>
-    <p class="field-note">Data performa dari YouTube Analytics, telat 2-3 hari. Video yang baru tayang angkanya menyusul.</p>
+    <p class="field-note">Data performa dari YouTube Analytics, telat 2-3 hari. Video yang baru tayang angkanya menyusul. Kolom Restriksi dari data API; klaim Content ID yang tidak memblokir tidak terlihat via API.</p>
+    {{if .ReachNote}}<p class="warning" role="alert">{{.ReachNote}}</p>{{end}}
     {{if .Rows}}
     <div class="table-wrap">
       <table class="report-table">
@@ -55,11 +58,15 @@
             <th scope="col">Video</th>
             <th scope="col">Tayang</th>
             <th scope="col" class="num">Views</th>
+            <th scope="col" class="num">Impressions</th>
+            <th scope="col" class="num">CTR</th>
             <th scope="col" class="num">Watch time (jam)</th>
             <th scope="col" class="num">Rata-rata ditonton</th>
             <th scope="col" class="num">% ditonton</th>
             <th scope="col" class="num">Subs</th>
             <th scope="col" class="num">Likes</th>
+            <th scope="col">Sumber traffic</th>
+            <th scope="col">Restriksi</th>
           </tr>
         </thead>
         <tbody>
@@ -69,11 +76,15 @@
             <td class="report-title"><a href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a></td>
             <td class="nowrap"><span data-publish-at="{{.PublishedAt}}"></span></td>
             <td class="num">{{.Views}}</td>
+            <td class="num">{{.Impressions}}</td>
+            <td class="num">{{.CTR}}</td>
             <td class="num">{{.WatchHours}}</td>
             <td class="num">{{.AvgDuration}}</td>
             <td class="num">{{.AvgPercent}}</td>
             <td class="num">{{.Subs}}</td>
             <td class="num">{{.Likes}}</td>
+            <td class="nowrap">{{.Traffic}}</td>
+            <td class="nowrap">{{.Restriction}}</td>
           </tr>
           {{end}}
         </tbody>

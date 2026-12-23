@@ -513,7 +513,7 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 /* Tabel laporan per video: angka rata kanan tabular, judul bebas
    membungkus, wadah gulir mendatar di layar sempit. */
 .table-wrap { overflow-x: auto; margin-top: 0.8rem; }
-.report-table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 0.93rem; }
+.report-table { border-collapse: collapse; width: 100%; min-width: 1240px; font-size: 0.93rem; }
 .report-table th, .report-table td {
   padding: 0.55rem 0.5rem;
   border-bottom: 1px solid var(--border);
@@ -523,7 +523,7 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .report-table thead th { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
 .report-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .report-table .nowrap { white-space: nowrap; color: var(--muted); }
-.report-title { min-width: 200px; }
+.report-title { min-width: 260px; }
 .report-title a { color: var(--text); font-weight: 600; }
 .report-title a:hover { color: var(--accent); text-decoration: none; }
 .filter-bar input[type="text"] { width: auto; min-width: 180px; }

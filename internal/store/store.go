@@ -422,6 +422,33 @@ ALTER TABLE tasks ADD COLUMN playlist_error TEXT NOT NULL DEFAULT '';
 	`
 ALTER TABLE channels ADD COLUMN handle TEXT NOT NULL DEFAULT '';
 `,
+	// v11: data harian impressions/CTR dari YouTube Reporting API
+	// (channel_reach_basic_a1) untuk menu Laporan. reach_daily satu
+	// baris per channel+video+tanggal; clicks disimpan (impressions
+	// x CTR) agar CTR agregat rentang tertimbang impressions.
+	// reach_reports mencatat file laporan yang sudah diproses agar
+	// sinkronisasi tidak mengunduh ulang; backfill periode sama
+	// dengan createTime lebih baru menggantikan data tanggal itu.
+	`
+CREATE TABLE reach_daily (
+	youtube_channel_id TEXT NOT NULL,
+	video_id           TEXT NOT NULL,
+	date               TEXT NOT NULL,
+	impressions        INTEGER NOT NULL DEFAULT 0 CHECK (impressions >= 0),
+	clicks             REAL NOT NULL DEFAULT 0 CHECK (clicks >= 0),
+	PRIMARY KEY (youtube_channel_id, video_id, date)
+);
+CREATE INDEX idx_reach_daily_channel_date ON reach_daily(youtube_channel_id, date);
+CREATE TABLE reach_reports (
+	report_id          TEXT PRIMARY KEY,
+	youtube_channel_id TEXT NOT NULL,
+	start_time         TEXT NOT NULL DEFAULT '',
+	end_time           TEXT NOT NULL DEFAULT '',
+	create_time        TEXT NOT NULL DEFAULT '',
+	processed_at       TEXT NOT NULL
+);
+CREATE INDEX idx_reach_reports_channel ON reach_reports(youtube_channel_id);
+`,
 }
 
 // Open membuka (membuat bila belum ada) database SQLite di dataDir/awanplod.db

@@ -93,9 +93,17 @@ Bandwidth tetap lewat VPS dua arah (Drive→VPS→YouTube); disk nyaris nol.
   `yt-analytics.readonly` (performa per video menu Laporan).
   Channel lama tanpa scope analytics tetap bisa upload; menu Laporan
   meminta tautkan ulang. Project Google perlu YouTube Data API v3 +
-  YouTube Analytics API aktif.
+  YouTube Analytics API + YouTube Reporting API aktif (Reporting
+  untuk impressions/CTR, scope sama).
 - Menu Laporan: performa per video (default terbaru, filter
   rentang/urut/cari, pagination 25) + stok terjadwal, cache 30 menit.
+  Kolom: views, impressions + CTR (Reporting API
+  channel_reach_basic_a1, CSV harian disimpan SQLite migrasi v11,
+  CTR agregat tertimbang impressions, job dibuat otomatis, laporan
+  pertama maks 48 jam + historical 30 hari), watch time, rata-rata
+  + % ditonton, subs, likes, sumber traffic top-2, restriksi Data
+  API (klaim Content ID non-blokir tidak terlihat via API, label
+  jujur). Header total subscriber + perubahan 28 hari.
   Daftar panjang lain (Beranda, Log, Pengguna, Channel) juga
   pagination 25 per halaman, filter terjaga.
 - Refresh token channel terenkripsi AES-256-GCM di SQLite.

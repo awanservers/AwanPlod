@@ -19,7 +19,8 @@ func seedReport(mock *mockGoogle) {
 		{ID: "vidBaru", Title: "Hujan Terbaru", Privacy: "public",
 			PublishedAt: taskNow.AddDate(0, 0, -1), ViewCount: 50, LikeCount: 5},
 		{ID: "vidLama", Title: "Hujan Klasik", Privacy: "public",
-			PublishedAt: taskNow.AddDate(0, 0, -20), ViewCount: 9000, LikeCount: 300},
+			PublishedAt: taskNow.AddDate(0, 0, -20), ViewCount: 9000, LikeCount: 300,
+			RegionBlocked: []string{"DE", "FR", "RU"}},
 		{ID: "vidJadwal", Title: "Hujan Besok", Privacy: "private",
 			PublishedAt: taskNow.AddDate(0, 0, -2), PublishAt: taskNow.AddDate(0, 0, 1)},
 		{ID: "vidTanpaData", Title: "Badai Sunyi", Privacy: "public",
@@ -31,6 +32,13 @@ func seedReport(mock *mockGoogle) {
 		"vidLama": {Views: 5000, EstimatedMinutesWatch: 30000, AverageViewDuration: 900,
 			AverageViewPercentage: 80.0, SubscribersGained: 120, Likes: 250},
 	}
+	mock.reportTraffic = map[string][]googleapi.TrafficSource{
+		"vidLama": {{Source: "BROWSE", Views: 620}, {Source: "SEARCH", Views: 210}, {Source: "SUGGESTED", Views: 170}},
+		"vidBaru": {{Source: "SEARCH", Views: 30}, {Source: "BROWSE", Views: 10}},
+	}
+	mock.subsTotal = 12345
+	mock.subsGained = 200
+	mock.subsLost = 44
 }
 
 // Menu Laporan: default terbaru, angka analytics tampil, stok
@@ -208,5 +216,103 @@ func TestLaporanPagination(t *testing.T) {
 	_, body = op.do(http.MethodGet, "/laporan?halaman=99", nil)
 	if !strings.Contains(body, "Halaman 2 dari 2") {
 		t.Errorf("halaman 99 harus kembali ke terakhir:\n%s", body)
+	}
+}
+
+// Laporan v2: impressions + CTR tertimbang dari Reporting API,
+// restriksi, header subscriber, sumber traffic top-2, sort baru.
+// Backfill periode sama dengan createTime lebih baru menang.
+func TestLaporanImpressionsRestriksiTrafficSubscriber(t *testing.T) {
+	st, handler, mock := newGoogleTestServer(t, web.Options{Now: func() time.Time { return taskNow }})
+	admin := adminClient(t, handler)
+	mustSaveCredentials(t, admin)
+	createAccount(t, st, "operator")
+	op := loginAccount(t, handler, "operator")
+	linkChannel(t, op)
+	seedReport(mock)
+	mock.mu.Lock()
+	mock.reachJobExists = true
+	mock.reachReports = []map[string]any{
+		// Periode 2026-12-20 versi lama (backfill): harus kalah.
+		{"id": "repLama", "startTime": "2026-12-20T00:00:00Z", "endTime": "2026-12-21T00:00:00Z", "createTime": "2026-12-21T08:00:00Z"},
+		{"id": "repBaru", "startTime": "2026-12-20T00:00:00Z", "endTime": "2026-12-21T00:00:00Z", "createTime": "2026-12-22T08:00:00Z"},
+		{"id": "rep21", "startTime": "2026-12-21T00:00:00Z", "endTime": "2026-12-22T00:00:00Z", "createTime": "2026-12-22T08:00:00Z"},
+	}
+	header := "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n"
+	mock.reachCSV = map[string]string{
+		"repLama": header + "2026-12-20,UC123,vidLama,999999,0.5\n",
+		// vidLama: 1000 imp CTR 10% + 9000 imp CTR 2% = 10000 imp,
+		// klik 100+180=280, CTR tertimbang 2.8% (bukan rata-rata 6%).
+		"repBaru": header + "2026-12-20,UC123,vidLama,1000,0.1\n2026-12-20,UC123,vidBaru,100,0.2\n",
+		"rep21":   header + "2026-12-21,UC123,vidLama,9000,0.02\n",
+	}
+	mock.mu.Unlock()
+
+	resp, body := op.do(http.MethodGet, "/laporan", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /laporan = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		"Impressions", "CTR", "10.000", "2.8%", // vidLama tertimbang
+		"Diblokir di 3 negara",                  // restriksi vidLama
+		"Beranda 62% · Pencarian 21%",           // traffic top-2 vidLama
+		"Subscriber 12.345", "28 hari &#43;156", // header subscriber
+		"klaim Content ID yang tidak memblokir tidak terlihat via API",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("laporan v2 tidak mengandung %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "999.999") || strings.Contains(body, "menunggu data") {
+		t.Errorf("backfill lama menang atau status menunggu salah:\n%s", body)
+	}
+	// Sort impressions: vidLama (10000) di atas vidBaru (100).
+	_, body = op.do(http.MethodGet, "/laporan?urut=impressions", nil)
+	if strings.Index(body, "Hujan Klasik") > strings.Index(body, "Hujan Terbaru") {
+		t.Errorf("sort impressions salah")
+	}
+	// Sort CTR: vidBaru 20% di atas vidLama 2.8%.
+	_, body = op.do(http.MethodGet, "/laporan?urut=ctr", nil)
+	if strings.Index(body, "Hujan Terbaru") > strings.Index(body, "Hujan Klasik") {
+		t.Errorf("sort CTR salah")
+	}
+	// Muat ulang: job tidak dibuat lagi, laporan tidak dobel.
+	op.do(http.MethodGet, "/laporan?segar=1", nil)
+	mock.mu.Lock()
+	creates := mock.reachJobCreates
+	mock.mu.Unlock()
+	if creates != 0 {
+		t.Errorf("job reach dibuat %d kali padahal sudah ada", creates)
+	}
+	_, body = op.do(http.MethodGet, "/laporan", nil)
+	if !strings.Contains(body, "10.000") {
+		t.Errorf("impressions berubah sesudah sinkron ulang (dobel?):\n%s", body)
+	}
+}
+
+// Job reach belum ada: dibuat sekali, kolom menunggu data dengan
+// catatan 48 jam, laporan lain tetap tampil.
+func TestLaporanReachMenungguData(t *testing.T) {
+	st, handler, mock := newGoogleTestServer(t, web.Options{Now: func() time.Time { return taskNow }})
+	admin := adminClient(t, handler)
+	mustSaveCredentials(t, admin)
+	createAccount(t, st, "operator")
+	op := loginAccount(t, handler, "operator")
+	linkChannel(t, op)
+	seedReport(mock)
+
+	resp, body := op.do(http.MethodGet, "/laporan", nil)
+	if resp.StatusCode != http.StatusOK ||
+		!strings.Contains(body, "menunggu data") ||
+		!strings.Contains(body, "maks 48 jam") ||
+		!strings.Contains(body, "Hujan Terbaru") {
+		t.Errorf("laporan menunggu reach = %d:\n%s", resp.StatusCode, body)
+	}
+	op.do(http.MethodGet, "/laporan?segar=1", nil)
+	mock.mu.Lock()
+	creates := mock.reachJobCreates
+	mock.mu.Unlock()
+	if creates != 1 {
+		t.Errorf("job reach dibuat %d kali, mau tepat 1", creates)
 	}
 }
