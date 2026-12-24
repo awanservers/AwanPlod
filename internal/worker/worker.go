@@ -240,6 +240,10 @@ const (
 	// outcomeRestartSession: sesi kedaluwarsa di tengah jalan; ulangi
 	// tahap upload dengan sesi baru dalam pemrosesan yang sama.
 	outcomeRestartSession
+	// outcomeReupload: video tercatat ternyata sudah terhapus di
+	// YouTube (404 saat sinkron/thumbnail); catatan video sudah
+	// dikosongkan, ulangi dari tahap upload dalam pemrosesan sama.
+	outcomeReupload
 )
 
 type taskError struct {
@@ -567,36 +571,49 @@ func (w *Worker) process(ctx context.Context, task store.Task) *taskError {
 	channelSrc := &tokenSource{worker: w, task: task, link: linkChannel}
 	drive := w.google.NewShareDownloader()
 
-	if task.YouTubeVideoID == "" {
-		for restart := 0; ; restart++ {
-			terr := w.uploadVideo(ctx, task, channelSrc, drive)
-			if terr == nil {
-				break
-			}
-			if terr.kind != outcomeRestartSession {
-				return terr
-			}
-			if restart >= maxSessionRestarts {
-				return retryf("Sesi upload YouTube berulang kali kedaluwarsa. Mencoba lagi otomatis dengan sesi baru.")
+	for reupload := 0; ; reupload++ {
+		if task.YouTubeVideoID == "" {
+			for restart := 0; ; restart++ {
+				terr := w.uploadVideo(ctx, task, channelSrc, drive)
+				if terr == nil {
+					break
+				}
+				if terr.kind != outcomeRestartSession {
+					return terr
+				}
+				if restart >= maxSessionRestarts {
+					return retryf("Sesi upload YouTube berulang kali kedaluwarsa. Mencoba lagi otomatis dengan sesi baru.")
+				}
+				fresh, err := w.store.TaskByID(ctx, task.ID)
+				if err != nil {
+					return retryf("Database AwanPlod bermasalah sementara. Mencoba lagi otomatis.")
+				}
+				task = fresh
 			}
 			fresh, err := w.store.TaskByID(ctx, task.ID)
 			if err != nil {
 				return retryf("Database AwanPlod bermasalah sementara. Mencoba lagi otomatis.")
 			}
 			task = fresh
+			if task.Status == store.TaskNeedsAttention {
+				// Video tercatat sesudah pembatalan: status + pesan sudah
+				// dicatat RecordTaskYouTubeVideo, jangan ditimpa.
+				return errNone
+			}
+		}
+		terr := w.finalize(ctx, task, channelSrc, drive)
+		if terr == nil || terr.kind != outcomeReupload {
+			return terr
+		}
+		if reupload >= 1 {
+			return attentionf("Video tugas ini berulang kali tidak ditemukan lagi di YouTube sesudah diupload ulang. Periksa YouTube Studio, lalu ulangi tugas ini.")
 		}
 		fresh, err := w.store.TaskByID(ctx, task.ID)
 		if err != nil {
 			return retryf("Database AwanPlod bermasalah sementara. Mencoba lagi otomatis.")
 		}
 		task = fresh
-		if task.Status == store.TaskNeedsAttention {
-			// Video tercatat sesudah pembatalan: status + pesan sudah
-			// dicatat RecordTaskYouTubeVideo, jangan ditimpa.
-			return errNone
-		}
 	}
-	return w.finalize(ctx, task, channelSrc, drive)
 }
 
 // uploadVideo menjalankan tahap streaming sampai video tercatat di DB.
@@ -1074,6 +1091,26 @@ func (w *Worker) recordVideo(ctx context.Context, task store.Task, videoID strin
 	return nil
 }
 
+// resetForReupload dipanggil bila YouTube menjawab video tercatat
+// tidak ditemukan lagi (dihapus di Studio): kosongkan catatan video
+// dan minta process mengupload ulang dari link Drive, bukan buntu
+// di tahap thumbnail/sinkron.
+func (w *Worker) resetForReupload(ctx context.Context, task store.Task) *taskError {
+	if err := w.store.ResetTaskForReupload(ctx, task.ID); err != nil {
+		return w.classify(ctx, task, linkNone, err)
+	}
+	w.opts.Logger.Printf("worker: tugas %d video %s tidak ditemukan lagi di YouTube, mengupload ulang dari Drive", task.ID, task.YouTubeVideoID)
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	_ = w.store.LogActivity(recordCtx, store.ActivityEntry{
+		UserID: task.OwnerUserID, ActorLabel: "worker",
+		Action:  "upload_ulang",
+		Message: fmt.Sprintf("Video %q tidak ditemukan lagi di YouTube (mungkin dihapus di Studio); AwanPlod mengupload ulang dari Google Drive.", task.Title),
+		TaskID:  task.ID, ChannelID: task.ChannelID,
+	})
+	return &taskError{kind: outcomeReupload}
+}
+
 // finalize menjalankan tahap sesudah video ada: sinkron jadwal bila
 // berubah sejak insert/update terakhir, lalu thumbnail bila ada dan
 // belum terpasang. Mengulangi tugas gagal di tahap ini tidak pernah
@@ -1112,8 +1149,10 @@ func (w *Worker) finalize(ctx context.Context, task store.Task, channelSrc *toke
 				task.PublishAt, task.MadeForKids, task.ContainsSynthetic)
 		})
 		if err != nil {
-			terr := w.classifyMsg(ctx, task, linkChannel, err,
-				"Video tugas ini tidak ditemukan lagi di YouTube (mungkin dihapus di Studio). Periksa YouTube Studio; AwanPlod tidak mengupload ulang otomatis.")
+			if googleapi.IsNotFound(err) {
+				return w.resetForReupload(ctx, task)
+			}
+			terr := w.classify(ctx, task, linkChannel, err)
 			if task.SyncedPublishAt.IsZero() || !task.SyncedPublishAt.After(w.now()) {
 				appendWarning(terr, w.oldScheduleClause(task)+" Periksa YouTube Studio sekarang.")
 			}
@@ -1302,8 +1341,10 @@ func (w *Worker) installThumbnail(ctx context.Context, task store.Task, channelS
 		return struct{}{}, w.google.SetThumbnail(callCtx, token, task.YouTubeVideoID, thumb.mimeType, thumb.data)
 	})
 	if err != nil {
-		terr := w.classifyMsg(ctx, task, linkChannel, err,
-			"Video tugas ini tidak ditemukan lagi di YouTube (mungkin dihapus di Studio), jadi thumbnail tidak bisa dipasang.")
+		if googleapi.IsNotFound(err) {
+			return w.resetForReupload(ctx, task)
+		}
+		terr := w.classify(ctx, task, linkChannel, err)
 		if terr.kind == outcomeFailed {
 			terr.msg += " Video sudah terupload terjadwal; perbaiki thumbnail lalu ulangi — video tidak diupload ulang."
 		}

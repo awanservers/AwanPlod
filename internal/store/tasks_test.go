@@ -397,10 +397,6 @@ func TestTugasYatimBerVideoTersambungDanLanjut(t *testing.T) {
 	if err := seed.st.UpdateTaskStatus(ctx, task.ID, store.TaskFailed, 90, "thumbnail ditolak"); err != nil {
 		t.Fatal(err)
 	}
-	// Batal dilarang: video sudah di YouTube.
-	if err := seed.st.CancelTask(ctx, task.ID); !errors.Is(err, store.ErrTaskState) {
-		t.Fatalf("batal tugas ber-video = %v, mau ErrTaskState", err)
-	}
 	// Ulangi -> antre -> channel diputus -> perlu_perhatian yatim.
 	if err := seed.st.RetryTask(ctx, task.ID, time.Now().Add(store.MinPublishLead)); err != nil {
 		t.Fatal(err)
@@ -411,9 +407,6 @@ func TestTugasYatimBerVideoTersambungDanLanjut(t *testing.T) {
 	got, _ := seed.st.TaskByID(ctx, task.ID)
 	if got.Status != store.TaskNeedsAttention || got.ChannelID != 0 || got.YouTubeVideoID != "ytVideo123" {
 		t.Fatalf("yatim ber-video = %+v", got)
-	}
-	if err := seed.st.CancelTask(ctx, task.ID); !errors.Is(err, store.ErrTaskState) {
-		t.Fatalf("batal yatim ber-video = %v, mau ErrTaskState", err)
 	}
 	// Taut ulang channel sama: tersambung + langsung antre (jadwal layak).
 	relinked, err := seed.st.UpsertChannel(ctx, "UC123", "Channel Satu", "", "v1.token-baru", seed.admin.ID)
@@ -470,5 +463,28 @@ func TestTugasYatimJadwalLewatTetapPerluPerhatianLaluBisaUlangi(t *testing.T) {
 	}
 	if err := seed.st.RetryTask(ctx, task.ID, time.Now().Add(store.MinPublishLead)); err != nil {
 		t.Fatalf("ulangi sesudah edit jadwal: %v", err)
+	}
+}
+
+func TestBatalTugasPerluPerhatianBerVideoMembukaDuplikat(t *testing.T) {
+	seed := seedTaskStore(t)
+	ctx := context.Background()
+	in := seed.newTask("fileVideoTerhapus")
+	in.PublishAt = time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	task, err := seed.st.CreateTask(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.st.RecordTaskYouTubeVideo(ctx, task.ID, "ytTerhapus123", "https://studio.youtube.com/video/ytTerhapus123/edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.st.UpdateTaskStatus(ctx, task.ID, store.TaskNeedsAttention, 100, "video tidak ditemukan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.st.CancelTask(ctx, task.ID); err != nil {
+		t.Fatalf("batal perlu_perhatian ber-video: %v", err)
+	}
+	if _, err := seed.st.CreateTask(ctx, in); err != nil {
+		t.Fatalf("tugas baru file sama sesudah batal: %v", err)
 	}
 }

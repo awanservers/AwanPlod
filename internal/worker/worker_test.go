@@ -439,6 +439,25 @@ func TestThumbnailGagalUlangiTanpaInsertKedua(t *testing.T) {
 	}
 }
 
+func TestThumbnailVideoTerhapusUploadUlang(t *testing.T) {
+	env := newWorkerEnv(t, patternVideo(50))
+	// Thumbnail pertama 404: video terhapus di Studio. Worker harus
+	// mengupload ulang dari Drive dalam pemrosesan yang sama.
+	env.mock.thumbSetStatus = []int{http.StatusNotFound}
+	task := env.makeTask(env.now.Add(2*time.Hour), true)
+	env.process()
+	got := env.task(task.ID)
+	if got.Status != store.TaskDone || !got.ThumbnailDone {
+		t.Fatalf("upload ulang sesudah video terhapus: %+v", got)
+	}
+	if env.mock.insertCount != 2 {
+		t.Errorf("video diupload %d kali, mau 2 (awal + upload ulang)", env.mock.insertCount)
+	}
+	if env.mock.thumbSetCount != 2 {
+		t.Errorf("thumbnail dicoba %d kali, mau 2", env.mock.thumbSetCount)
+	}
+}
+
 func TestSinkronJadwalSesudahEdit(t *testing.T) {
 	env := newWorkerEnv(t, patternVideo(50))
 	env.mock.thumbSetStatus = []int{http.StatusBadRequest}

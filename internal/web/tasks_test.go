@@ -707,14 +707,12 @@ func TestTugasYatimBerVideoLanjutSesudahTautUlangWeb(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Tautkan ulang") {
 		t.Errorf("ulangi yatim = %d:\n%s", resp.StatusCode, body)
 	}
-	resp, _ = postAction("batal")
-	if resp.StatusCode != http.StatusConflict {
-		t.Errorf("batal tugas ber-video = %d, mau 409", resp.StatusCode)
-	}
-	// Detail tetap menawarkan edit jadwal + ulangi, bukan batal.
+	// Detail menawarkan edit jadwal + ulangi + batal: tugas
+	// perlu_perhatian ber-video boleh dibatalkan operator (mis.
+	// video terhapus di Studio) agar tidak buntu.
 	_, body = admin.do(http.MethodGet, detailPath, nil)
 	if !strings.Contains(body, "Edit Jadwal") || !strings.Contains(body, "Ulangi Tugas") ||
-		strings.Contains(body, "Batalkan Tugas") {
+		!strings.Contains(body, "Batalkan Tugas") {
 		t.Errorf("detail yatim ber-video salah menawarkan tindakan:\n%s", body)
 	}
 

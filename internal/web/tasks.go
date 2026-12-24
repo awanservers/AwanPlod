@@ -453,11 +453,17 @@ func viewTaskDetail(task store.Task) *taskDetailView {
 			task.Status == store.TaskNeedsAttention ||
 			task.Status == store.TaskFailed)
 	// Batal juga boleh selagi worker mengambil/mengupload (video belum
-	// ada di YouTube): worker berhenti bersih di batas chunk.
-	canCancel := task.YouTubeVideoID == "" &&
+	// ada di YouTube): worker berhenti bersih di batas chunk. Tugas
+	// gagal/perlu_perhatian yang videonya sudah tercatat juga boleh
+	// dibatalkan (mis. video terhapus di Studio) supaya file yang
+	// sama boleh dibuatkan tugas baru; video di YouTube tidak ikut
+	// terhapus.
+	canCancel := (task.YouTubeVideoID == "" &&
 		(beforeUpload ||
 			task.Status == store.TaskFetching ||
-			task.Status == store.TaskUploading)
+			task.Status == store.TaskUploading)) ||
+		task.Status == store.TaskNeedsAttention ||
+		task.Status == store.TaskFailed
 	// Tugas gagal/perlu_perhatian yang videonya sudah terupload tetap
 	// boleh diubah jadwalnya (tidak bisa dibatalkan, tetapi tidak
 	// boleh buntu); worker menyinkronkan jadwal baru ke YouTube.

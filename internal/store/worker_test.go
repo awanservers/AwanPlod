@@ -176,7 +176,9 @@ func TestUlangiMeresetAttempts(t *testing.T) {
 	seed := seedTaskStore(t)
 	ctx := context.Background()
 	now := time.Now()
-	task, err := seed.st.CreateTask(ctx, seed.newTask("fileUlangi123456"))
+	in := seed.newTask("fileUlangi123456")
+	in.PublishAt = now.Add(3 * time.Hour).UTC().Truncate(time.Second)
+	task, err := seed.st.CreateTask(ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}

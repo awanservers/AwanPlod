@@ -370,6 +370,11 @@ const retryProgressExpr = `CASE
 // berhasil di Google tepat sebelum pembatalan tercatat — ditangani
 // RecordTaskYouTubeVideo yang mengubah tugas dibatalkan ber-video
 // menjadi perlu_perhatian, bukan menyembunyikan video itu.
+// Pengecualian: tugas gagal/perlu_perhatian yang videonya sudah
+// tercatat boleh dibatalkan operator (mis. video terhapus di Studio
+// dan operator memilih membuat tugas baru); membatalkan tidak
+// menghapus video di YouTube, hanya melepas tugas ini dan membuka
+// cek duplikat file yang sama.
 func (s *Store) CancelTask(ctx context.Context, id int64) error {
 	now := formatTime(time.Now())
 	res, err := s.db.ExecContext(ctx, `
@@ -378,7 +383,8 @@ func (s *Store) CancelTask(ctx context.Context, id int64) error {
 			finished_at = ?, updated_at = ?
 		WHERE id = ? AND status IN ('antre', 'mengambil', 'mengupload',
 				'memasang_thumbnail', 'perlu_perhatian', 'gagal')
-			AND youtube_video_id = ''`,
+			AND (youtube_video_id = ''
+				OR status IN ('gagal', 'perlu_perhatian'))`,
 		TaskCancelled, now, now, id)
 	return transitionResult(res, err)
 }

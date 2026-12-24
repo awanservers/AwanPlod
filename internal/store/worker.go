@@ -99,6 +99,23 @@ func (s *Store) ClearUploadSession(ctx context.Context, id int64) error {
 	return transitionResult(res, err)
 }
 
+// ResetTaskForReupload mengosongkan catatan video YouTube yang
+// ternyata sudah terhapus di Studio (404 saat sinkron jadwal/
+// thumbnail) agar worker mengupload ulang dari link Drive pada
+// pemrosesan yang sama. Playlist yang sudah dibuat ID-nya
+// dipertahankan, statusnya kembali menunggu.
+func (s *Store) ResetTaskForReupload(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET youtube_video_id = '', studio_url = '',
+			synced_publish_at = NULL, upload_session_uri_enc = '',
+			upload_offset = 0, progress_percent = 0, thumbnail_done = 0,
+			playlist_status = '', playlist_error = '', attempts = 0,
+			updated_at = ?
+		WHERE id = ? AND status IN `+processingStatuses,
+		formatTime(time.Now()), id)
+	return transitionResult(res, err)
+}
+
 // SaveDriveMetadata mencatat ukuran/MIME file video dari metadata
 // link berbagi sebelum streaming dimulai.
 func (s *Store) SaveDriveMetadata(ctx context.Context, id, size int64, mime string) error {

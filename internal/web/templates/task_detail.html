@@ -78,6 +78,8 @@
     </form>
     {{end}}
   </div>
+  {{if .Task.CanRetry}}<p class="field-note">Ulangi melanjutkan langkah yang gagal. Bila video ternyata sudah terhapus di YouTube, video diupload ulang dari Google Drive.</p>{{end}}
+  {{if .Task.CanCancel}}<p class="field-note">Membatalkan melepas tugas ini dan membuka file yang sama untuk tugas baru. Video yang sudah ada di YouTube tidak ikut terhapus.</p>{{end}}
 </section>
 {{end}}
 {{if or .Task.CanEditSchedule .Task.CanRetry .Task.CanCancel}}</div>{{end}}
