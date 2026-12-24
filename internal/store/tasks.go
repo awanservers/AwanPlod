@@ -298,8 +298,8 @@ type TaskFilter struct {
 }
 
 // ListTasks mengembalikan tugas untuk dashboard: yang sedang diproses
-// worker dulu, lalu antre/perlu perhatian/gagal menurut jadwal tayang,
-// riwayat selesai/dibatalkan terakhir, disaring filter.
+// worker dulu, lalu antre/perlu perhatian/gagal, riwayat
+// selesai/dibatalkan terakhir; di dalam grup aktivitas terbaru dulu.
 func (s *Store) ListTasks(ctx context.Context, filter TaskFilter) ([]Task, error) {
 	query := `SELECT ` + taskColumns + taskFrom
 	var conditions []string
@@ -324,7 +324,7 @@ func (s *Store) ListTasks(ctx context.Context, filter TaskFilter) ([]Task, error
 			WHEN 'perlu_perhatian' THEN 2
 			WHEN 'gagal' THEN 3
 			ELSE 4
-		END, t.publish_at ASC, t.id ASC
+		END, t.updated_at DESC, t.id DESC
 		LIMIT 200`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -655,3 +655,20 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 @media (max-width: 640px) {
   .panel-clock { font-size: 0.78rem; }
 }
+
+/* Beranda: baris tugas ringkas, detail lengkap di halaman Detail. */
+.panel-note { color: var(--muted); font-size: 0.88rem; }
+.task-rows .row { align-items: center; gap: 0.8rem; padding: 0.6rem 0; }
+.task-rows .row:first-child { padding-top: 0.45rem; }
+.task-rows .row-no { padding-top: 0; }
+.task-rows .row-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-rows .row-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-rows .row-error { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; font-size: 0.88rem; }
+.task-rows .progress-wrap { margin-top: 0.35rem; }
+.task-rows .row-actions { flex-wrap: nowrap; }
+.task-rows .badge { margin-left: 0; white-space: nowrap; }
+@media (max-width: 720px) {
+  .task-rows .row { flex-wrap: wrap; }
+  .task-rows .row-main { flex-basis: calc(100% - 3rem); }
+  .task-rows .row-actions { margin-left: 2.8rem; }
+}

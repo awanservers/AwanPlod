@@ -25,15 +25,16 @@
 </form>
 {{end}}
 <section class="panel">
-  <h2>Antrean Tugas</h2>
+  <div class="panel-head"><h2>Antrean Tugas</h2>{{if .Tasks}}<span class="panel-note">{{.TasksPage.Total}} tugas · nomor 1 aktivitas terbaru</span>{{end}}</div>
   {{/* Daftar selalu dirender (walau kosong) agar polling app.js jalan
        di dashboard kosong dan tugas baru dari sesi lain muncul. */}}
-  <ul class="rows" id="task-list">
-    {{range .Tasks}}
+  <ul class="rows task-rows" id="task-list">
+    {{range $i, $t := .Tasks}}{{with $t}}
     <li class="row" data-task-id="{{.ID}}">
+      <span class="row-no">{{add $.TasksPage.Start $i}}</span>
       <div class="row-main">
-        <span class="row-title"><a href="/tugas/{{.ID}}">{{.Title}}</a></span><span class="badge {{.StatusClass}}" data-field="status">{{.StatusLabel}}</span>
-        <div class="row-meta">{{.ChannelTitle}} · Tayang <span data-publish-at="{{.PublishAtISO}}">{{.PublishWIB}}</span>{{if .CreatedByName}} · oleh {{.CreatedByName}}{{end}}</div>
+        <span class="row-title"><a href="/tugas/{{.ID}}" title="{{.Title}}">{{.Title}}</a></span>
+        <div class="row-meta">{{.ChannelTitle}} · Tayang <span data-publish-at="{{.PublishAtISO}}">{{.PublishWIB}}</span>{{if .CreatedByName}} · oleh {{.CreatedByName}}{{end}}{{if .StudioURL}} · <a href="{{.StudioURL}}" target="_blank" rel="noopener" data-field="studio">Studio</a>{{end}}</div>
         {{if and (gt .Progress 0) (lt .Progress 100)}}
         <div class="progress-wrap">
           <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Progress}}" data-field="progress-bar-wrap">
@@ -42,14 +43,14 @@
           <span class="progress-num" data-field="progress">{{.Progress}}%</span>
         </div>
         {{end}}
-        {{if .ErrorMessage}}<div class="row-error" data-field="error">{{.ErrorMessage}}</div>{{end}}
-        {{if .StudioURL}}<div class="row-meta" data-field="studio"><a href="{{.StudioURL}}" target="_blank" rel="noopener">Buka di YouTube Studio</a></div>{{end}}
+        {{if .ErrorMessage}}<div class="row-error" data-field="error" title="{{.ErrorMessage}}">{{.ErrorMessage}}</div>{{end}}
       </div>
       <div class="row-actions">
+        <span class="badge {{.StatusClass}}" data-field="status">{{.StatusLabel}}</span>
         <a class="btn btn-sm" href="/tugas/{{.ID}}">Detail</a>
       </div>
     </li>
-    {{end}}
+    {{end}}{{end}}
   </ul>
   {{if not .Tasks}}
   <div class="empty-state">
