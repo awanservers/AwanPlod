@@ -14,7 +14,7 @@ import (
 func TestParseReachCSV(t *testing.T) {
 	csvData := "date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n" +
 		"2026-12-20,UC1,v1,10000,0.093\n" +
-		"2026-12-20,UC1,v2,100,9.3\n" + // CTR persen dinormalkan
+		"20261220,UC1,v2,100,9.3\n" + // CTR persen dinormalkan
 		"rusak,UC1,v3,10,0.1\n" +
 		"2026-12-20,UC1,,10,0.1\n"
 	rows, err := googleapi.ParseReachCSV(strings.NewReader(csvData))
@@ -26,6 +26,9 @@ func TestParseReachCSV(t *testing.T) {
 	}
 	if rows[0].Impressions != 10000 || rows[0].Clicks < 929.9 || rows[0].Clicks > 930.1 {
 		t.Errorf("v1 = %+v, mau 10000 imp 930 klik", rows[0])
+	}
+	if rows[1].Date != "2026-12-20" {
+		t.Errorf("tanggal YYYYMMDD tidak dinormalkan: %+v", rows[1])
 	}
 	if rows[1].Clicks < 9.29 || rows[1].Clicks > 9.31 {
 		t.Errorf("v2 clicks = %v, mau 9.3", rows[1].Clicks)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -329,7 +330,11 @@ func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) 
 		}
 		rows, err := s.google.DownloadReachReport(ctx, token, rep.DownloadURL)
 		if err != nil {
+			log.Printf("syncReach %s: unduh laporan %s gagal: %v", ch.Title, rep.ID, err)
 			return reachError, job
+		}
+		if len(rows) == 0 {
+			log.Printf("syncReach %s: laporan %s periode %s berisi 0 baris", ch.Title, rep.ID, rep.StartTime.Format("2006-01-02"))
 		}
 		days := make([]store.ReachDay, 0, len(rows))
 		for _, row := range rows {

@@ -229,7 +229,16 @@ func ParseReachCSV(r io.Reader) ([]ReachRow, error) {
 		}
 		date := get("date")
 		videoID := get("video_id")
-		if len(date) != 10 || videoID == "" {
+		if videoID == "" {
+			continue
+		}
+		// Tanggal CSV bisa YYYY-MM-DD atau YYYYMMDD; normalkan.
+		if len(date) == 8 {
+			if t, err := time.Parse("20060102", date); err == nil {
+				date = t.Format("2006-01-02")
+			}
+		}
+		if len(date) != 10 {
 			continue
 		}
 		if _, err := time.Parse("2006-01-02", date); err != nil {
