@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // zona Pacific untuk reset kuota, binary ramping tanpa tzdata sistem
 
 	"github.com/awanservers/AwanPlod/internal/googleapi"
 	"github.com/awanservers/AwanPlod/internal/googleauth"
@@ -252,6 +253,10 @@ type taskError struct {
 	// retryAfter adalah petunjuk Retry-After Google untuk
 	// outcomeRetry (0 = pakai backoff biasa).
 	retryAfter time.Duration
+	// parkUntil: tugas diparkir sampai waktu ini (reset kuota
+	// harian Google), melewati batas MaxAttempts karena menunggu
+	// bukan kegagalan beruntun.
+	parkUntil time.Time
 }
 
 func attentionf(format string, args ...any) *taskError {
@@ -314,7 +319,12 @@ func (w *Worker) applyOutcome(ctx context.Context, task store.Task, terr *taskEr
 		if fresh, ferr := w.store.TaskByID(recordCtx, task.ID); ferr == nil {
 			attempts = fresh.Attempts
 		}
-		if attempts >= w.opts.MaxAttempts {
+		if !terr.parkUntil.IsZero() && terr.parkUntil.After(now) {
+			err = w.store.RequeueTaskForRetry(recordCtx, task.ID, terr.msg, terr.parkUntil, now)
+			logAction = "tugas_parkir_kuota"
+			logMessage = fmt.Sprintf("Upload %q diparkir menunggu reset kuota: %s", task.Title, terr.msg)
+			w.opts.Logger.Printf("worker: tugas %d parkir kuota sampai %s", task.ID, terr.parkUntil.Format(time.RFC3339))
+		} else if attempts >= w.opts.MaxAttempts {
 			msg := fmt.Sprintf("%s Sudah dicoba %d kali tanpa kemajuan. Periksa koneksi/Google, lalu ulangi tugas ini manual; upload dilanjutkan dari byte terakhir.", terr.msg, attempts)
 			err = w.store.MarkTaskFailed(recordCtx, task.ID, msg, now)
 			logAction = "tugas_gagal"
@@ -396,7 +406,13 @@ func (w *Worker) classifyMsg(ctx context.Context, task store.Task, link linkKind
 		return &taskError{kind: outcomeRetry, msg: err.Error(),
 			retryAfter: googleapi.RetryAfterOf(err)}
 	case googleapi.IsQuotaExceeded(err):
-		return attentionf("%s", err.Error())
+		until := nextQuotaReset(w.now())
+		what := "Kuota API YouTube project Google ini sudah habis"
+		if code == "uploadLimitExceeded" {
+			what = "Batas upload harian channel ini sudah tercapai"
+		}
+		return &taskError{kind: outcomeRetry, parkUntil: until,
+			msg: fmt.Sprintf("%s. Tugas diparkir dan dicoba lagi otomatis sesudah reset kuota %s.", what, until.Add(7*time.Hour).Format("2 Jan 2006 15:04")+" WIB")}
 	case code == "invalid_client", code == "unauthorized_client":
 		return attentionf("%s", err.Error())
 	case googleapi.IsNotFound(err):
@@ -1354,4 +1370,16 @@ func (w *Worker) installThumbnail(ctx context.Context, task store.Task, channelS
 		return w.classify(ctx, task, linkNone, err)
 	}
 	return nil
+}
+
+// nextQuotaReset adalah tengah malam Pacific berikutnya + 5 menit
+// penyangga: kuota harian YouTube API reset di sana, bukan WIB.
+func nextQuotaReset(now time.Time) time.Time {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		loc = time.FixedZone("PST", -8*60*60)
+	}
+	local := now.In(loc)
+	next := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 5, 0, 0, loc)
+	return next.UTC()
 }

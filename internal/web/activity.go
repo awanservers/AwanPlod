@@ -67,6 +67,7 @@ var labelAktivitas = map[string]string{
 	"tugas_selesai":         "upload selesai",
 	"tugas_gagal":           "upload gagal",
 	"tugas_perlu_perhatian": "upload perlu perhatian",
+	"tugas_parkir_kuota":    "upload parkir menunggu reset kuota",
 	"playlist_gagal":        "playlist gagal",
 	"playlist_selesai":      "masuk playlist",
 }

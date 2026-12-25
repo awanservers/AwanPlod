@@ -292,18 +292,21 @@ func TestJadwalMepetDitahanTanpaUpload(t *testing.T) {
 	}
 }
 
-func TestKuotaHabisTidakDiRetry(t *testing.T) {
+func TestKuotaHabisParkirSampaiReset(t *testing.T) {
 	env := newWorkerEnv(t, patternVideo(50))
 	env.mock.insertStatus = http.StatusForbidden
 	env.mock.insertReason = "quotaExceeded"
 	task := env.makeTask(env.now.Add(2*time.Hour), false)
 	env.process()
 	got := env.task(task.ID)
-	if got.Status != store.TaskNeedsAttention || !strings.Contains(got.ErrorMessage, "Kuota") {
-		t.Fatalf("kuota harus perlu perhatian: %+v", got)
+	if got.Status != store.TaskQueued || !strings.Contains(got.ErrorMessage, "diparkir") {
+		t.Fatalf("kuota harus parkir antre: %+v", got)
+	}
+	if got.NextAttemptAt.IsZero() || !got.NextAttemptAt.After(env.now) {
+		t.Fatalf("next_attempt_at harus sesudah reset: %+v", got.NextAttemptAt)
 	}
 	if env.process() {
-		t.Error("tugas kuota tidak boleh diproses ulang otomatis")
+		t.Error("tugas parkir tidak boleh diproses sebelum reset")
 	}
 	if env.mock.insertCount != 1 {
 		t.Errorf("insert dicoba %d kali", env.mock.insertCount)
