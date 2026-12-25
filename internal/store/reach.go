@@ -41,18 +41,25 @@ func (s *Store) SaveReachReport(ctx context.Context, youtubeChannelID, reportID 
 		return err
 	}
 	defer tx.Rollback()
-	if !start.IsZero() {
-		startDate := start.UTC().Format("2006-01-02")
-		endDate := startDate
-		if !end.IsZero() && end.After(start) {
-			// end eksklusif; tanggal terakhir yang diganti adalah
-			// hari sebelum end bila end tepat tengah malam.
-			endDate = end.UTC().Add(-time.Second).Format("2006-01-02")
+	// Hapus hanya tanggal yang benar-benar diganti laporan ini.
+	// Periode laporan harian Google mulai tengah malam Pacific
+	// (07.00/08.00 UTC), jadi rentang tanggal UTC start..end akan
+	// ikut menghapus hari berikutnya; diproses terbaru dulu, itu
+	// menghapus data yang baru saja dimasukkan laporan lebih baru.
+	dates := map[string]bool{}
+	for _, row := range rows {
+		if row.Date != "" {
+			dates[row.Date] = true
 		}
+	}
+	if len(dates) == 0 && !start.IsZero() {
+		dates[start.UTC().Format("2006-01-02")] = true
+	}
+	for date := range dates {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM reach_daily
-			WHERE youtube_channel_id = ? AND date >= ? AND date <= ?`,
-			youtubeChannelID, startDate, endDate); err != nil {
+			WHERE youtube_channel_id = ? AND date = ?`,
+			youtubeChannelID, date); err != nil {
 			return err
 		}
 	}

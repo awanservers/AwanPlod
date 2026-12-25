@@ -101,3 +101,34 @@ func TestMigrasiV11ReachDanBackfill(t *testing.T) {
 		t.Errorf("ReachHasData channel lain = %v %v", has, err)
 	}
 }
+
+// Regresi produksi 25 Des 2026: periode laporan harian mulai
+// 08.00 UTC (tengah malam Pacific) dan diproses terbaru dulu.
+// Laporan lama tidak boleh menghapus data hari berikutnya.
+func TestReachPeriodePacificTidakMenghapusHariBerikutnya(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "awanplod.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	defer s.Close()
+	ctx := context.Background()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dec3 := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	dec2 := dec3.AddDate(0, 0, -1)
+	if err := s.SaveReachReport(ctx, "UC1", "rep3", dec3, dec3.AddDate(0, 0, 1), dec3,
+		[]ReachDay{{VideoID: "v1", Date: "2026-12-03", Impressions: 300, Clicks: 30}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveReachReport(ctx, "UC1", "rep2", dec2, dec3, dec3,
+		[]ReachDay{{VideoID: "v1", Date: "2026-12-02", Impressions: 200, Clicks: 20}}); err != nil {
+		t.Fatal(err)
+	}
+	agg, err := s.ReachAggregates(ctx, "UC1", "2026-12-01", "2026-12-31")
+	if err != nil || agg["v1"].Impressions != 500 {
+		t.Errorf("agregat = %+v %v, mau 500", agg, err)
+	}
+}
