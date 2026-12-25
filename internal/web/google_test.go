@@ -54,6 +54,8 @@ type mockGoogle struct {
 	// Fixture Reporting API (impressions/CTR).
 	reachJobExists  bool
 	reachJobCreates int
+	reachJobCreate  string // createTime job; kosong = taskNow
+	reachJobExpire  string
 	reachReports    []map[string]any // id/startTime/endTime/createTime; downloadUrl diisi handler
 	reachCSV        map[string]string
 	revokedTokens   []string
@@ -233,14 +235,32 @@ func newMockGoogle(t *testing.T) (*mockGoogle, *googleapi.Client) {
 			if r.Method == http.MethodPost {
 				mock.reachJobCreates++
 				mock.reachJobExists = true
-				json.NewEncoder(w).Encode(map[string]any{
-					"id": "job1", "reportTypeId": "channel_reach_basic_a1"})
+				createTime := mock.reachJobCreate
+				if createTime == "" {
+					createTime = taskNow.Format(time.RFC3339)
+				}
+				job := map[string]any{
+					"id": "job1", "reportTypeId": "channel_reach_basic_a1",
+					"createTime": createTime}
+				if mock.reachJobExpire != "" {
+					job["expireTime"] = mock.reachJobExpire
+				}
+				json.NewEncoder(w).Encode(job)
 				return
 			}
 			jobs := []any{}
 			if mock.reachJobExists {
-				jobs = append(jobs, map[string]any{
-					"id": "job1", "reportTypeId": "channel_reach_basic_a1"})
+				createTime := mock.reachJobCreate
+				if createTime == "" {
+					createTime = taskNow.Format(time.RFC3339)
+				}
+				job := map[string]any{
+					"id": "job1", "reportTypeId": "channel_reach_basic_a1",
+					"createTime": createTime}
+				if mock.reachJobExpire != "" {
+					job["expireTime"] = mock.reachJobExpire
+				}
+				jobs = append(jobs, job)
 			}
 			json.NewEncoder(w).Encode(map[string]any{"jobs": jobs})
 		case "/reporting/jobs/job1/reports":

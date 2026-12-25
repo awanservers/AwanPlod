@@ -44,7 +44,10 @@ func TestEnsureReachJob(t *testing.T) {
 		switch {
 		case r.URL.Path == "/reporting/jobs" && r.Method == http.MethodGet:
 			if exists {
-				io.WriteString(w, `{"jobs":[{"id":"job1","reportTypeId":"channel_reach_basic_a1"}]}`)
+				io.WriteString(w, `{"jobs":[
+					{"id":"jobKedaluwarsa","reportTypeId":"channel_reach_basic_a1","createTime":"2025-01-01T00:00:00Z","expireTime":"2025-02-01T00:00:00Z"},
+					{"id":"job1","reportTypeId":"channel_reach_basic_a1","createTime":"2026-12-20T04:48:00Z"}
+				]}`)
 			} else {
 				io.WriteString(w, `{"jobs":[]}`)
 			}
@@ -55,7 +58,7 @@ func TestEnsureReachJob(t *testing.T) {
 			}
 			creates++
 			exists = true
-			io.WriteString(w, `{"id":"job1","reportTypeId":"channel_reach_basic_a1"}`)
+			io.WriteString(w, `{"id":"job1","reportTypeId":"channel_reach_basic_a1","createTime":"2026-12-20T04:48:00Z"}`)
 		case r.URL.Path == "/reporting/jobs/job1/reports":
 			io.WriteString(w, `{"reports":[{"id":"rep1",
 				"startTime":"2026-12-20T00:00:00Z","endTime":"2026-12-21T00:00:00Z",
@@ -66,15 +69,17 @@ func TestEnsureReachJob(t *testing.T) {
 	})
 	client.ReportingBaseURL = client.YouTubeBaseURL[:len(client.YouTubeBaseURL)-len("/youtube")] + "/reporting"
 
-	jobID, created, err := client.EnsureReachJob(context.Background(), "token")
-	if err != nil || !created || jobID != "job1" {
-		t.Fatalf("buat job: %q %v %v", jobID, created, err)
+	job, created, err := client.EnsureReachJob(context.Background(), "token")
+	if err != nil || !created || job.ID != "job1" ||
+		!job.CreateTime.Equal(time.Date(2026, 12, 20, 4, 48, 0, 0, time.UTC)) {
+		t.Fatalf("buat job: %+v %v %v", job, created, err)
 	}
-	jobID, created, err = client.EnsureReachJob(context.Background(), "token")
-	if err != nil || created || jobID != "job1" || creates != 1 {
-		t.Fatalf("job ada harus dipakai lagi: %q %v creates=%d err=%v", jobID, created, creates, err)
+	job, created, err = client.EnsureReachJob(context.Background(), "token")
+	if err != nil || created || job.ID != "job1" || creates != 1 ||
+		!job.CreateTime.Equal(time.Date(2026, 12, 20, 4, 48, 0, 0, time.UTC)) {
+		t.Fatalf("job aktif ada harus dipakai lagi: %+v %v creates=%d err=%v", job, created, creates, err)
 	}
-	reports, err := client.ListReachReports(context.Background(), "token", jobID)
+	reports, err := client.ListReachReports(context.Background(), "token", job.ID)
 	if err != nil || len(reports) != 1 || reports[0].ID != "rep1" ||
 		!reports[0].StartTime.Equal(time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("reports = %+v err=%v", reports, err)

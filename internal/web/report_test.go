@@ -304,7 +304,8 @@ func TestLaporanReachMenungguData(t *testing.T) {
 	resp, body := op.do(http.MethodGet, "/laporan", nil)
 	if resp.StatusCode != http.StatusOK ||
 		!strings.Contains(body, "menunggu data") ||
-		!strings.Contains(body, "maks 48 jam") ||
+		!strings.Contains(body, "Job dibuat 22 Des 2026 17:00 WIB") ||
+		!strings.Contains(body, "siap maks 24 Des 2026 17:00 WIB") ||
 		!strings.Contains(body, "Hujan Terbaru") {
 		t.Errorf("laporan menunggu reach = %d:\n%s", resp.StatusCode, body)
 	}
@@ -314,5 +315,36 @@ func TestLaporanReachMenungguData(t *testing.T) {
 	mock.mu.Unlock()
 	if creates != 1 {
 		t.Errorf("job reach dibuat %d kali, mau tepat 1", creates)
+	}
+}
+
+// Job lama dari sebelum instalasi ulang tetap dipakai Google:
+// panel harus menyebut tanggal job aslinya dan tidak mengulang
+// janji 48 jam dari setup ulang.
+func TestLaporanReachJobLamaLewat48Jam(t *testing.T) {
+	st, handler, mock := newGoogleTestServer(t, web.Options{Now: func() time.Time { return taskNow }})
+	admin := adminClient(t, handler)
+	mustSaveCredentials(t, admin)
+	createAccount(t, st, "operator")
+	op := loginAccount(t, handler, "operator")
+	linkChannel(t, op)
+	seedReport(mock)
+	mock.mu.Lock()
+	mock.reachJobExists = true
+	mock.reachJobCreate = "2026-12-19T04:48:00Z" // 11:48 WIB, >48 jam sebelum taskNow
+	mock.mu.Unlock()
+
+	resp, body := op.do(http.MethodGet, "/laporan", nil)
+	if resp.StatusCode != http.StatusOK ||
+		!strings.Contains(body, "job YouTube Reporting API sudah dibuat 19 Des 2026 11:48 WIB") ||
+		!strings.Contains(body, "lebih dari 48 jam lalu") ||
+		!strings.Contains(body, "instalasi ulang AwanPlod tidak mengulang jam 48 jamnya") {
+		t.Errorf("catatan job lama salah = %d:\n%s", resp.StatusCode, body)
+	}
+	mock.mu.Lock()
+	creates := mock.reachJobCreates
+	mock.mu.Unlock()
+	if creates != 0 {
+		t.Errorf("job lama dibuat ulang %d kali", creates)
 	}
 }

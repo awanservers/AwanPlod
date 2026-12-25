@@ -34,6 +34,7 @@ type reportBundle struct {
 	analytics      bool // false = izin analytics belum ada / API belum aktif
 	reach          map[string]store.ReachAggregate
 	reachState     string
+	reachJob       googleapi.ReachJob
 	traffic        map[string][]googleapi.TrafficSource
 	subsTotal      int64
 	subsHidden     bool
@@ -169,7 +170,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request, user *stor
 		return
 	}
 	view.NoAnalytics = !bundle.analytics
-	view.ReachNote = reachNote(bundle.reachState)
+	view.ReachNote = reachNote(bundle.reachState, bundle.reachJob, s.nowTime())
 	view.SubsLine = subsLine(bundle)
 	view.FetchedAt = formatWaktu(bundle.fetchedAt)
 	now := s.nowTime()
@@ -251,7 +252,7 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 		if delta, err := s.google.SubscriberChange(ctx, token, ch.YouTubeChannelID, s28, e28); err == nil {
 			bundle.subsDelta, bundle.subsDeltaKnown = delta, true
 		}
-		bundle.reachState = s.syncReach(ctx, token, ch)
+		bundle.reachState, bundle.reachJob = s.syncReach(ctx, token, ch)
 	}
 	// Agregat reach dari SQLite (data lama tetap tampil walau
 	// sinkron barusan gagal / izin belum aktif).
@@ -280,25 +281,25 @@ const maxReachDownloads = 40
 // syncReach memastikan job Reporting API ada lalu mengunduh laporan
 // reach yang belum diproses ke SQLite. Mengembalikan keadaan untuk
 // catatan panel; kegagalan tidak menggagalkan Laporan.
-func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) string {
-	jobID, created, err := s.google.EnsureReachJob(ctx, token)
+func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) (string, googleapi.ReachJob) {
+	job, created, err := s.google.EnsureReachJob(ctx, token)
 	if err != nil {
 		if googleapi.IsAnalyticsUnavailable(err) {
-			return reachUnavailable
+			return reachUnavailable, job
 		}
-		return reachError
+		return reachError, job
 	}
 	if created {
 		// Job baru: laporan pertama maks 48 jam, historical
 		// 30 hari menyusul. Belum ada yang bisa diunduh.
-		return reachWaiting
+		return reachWaiting, job
 	}
-	reports, err := s.google.ListReachReports(ctx, token, jobID)
+	reports, err := s.google.ListReachReports(ctx, token, job.ID)
 	if err != nil {
 		if googleapi.IsAnalyticsUnavailable(err) {
-			return reachUnavailable
+			return reachUnavailable, job
 		}
-		return reachError
+		return reachError, job
 	}
 	// Periode sama bisa muncul dua kali (backfill): yang createTime
 	// paling baru yang diproses, yang lama dilewati.
@@ -328,7 +329,7 @@ func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) 
 		}
 		rows, err := s.google.DownloadReachReport(ctx, token, rep.DownloadURL)
 		if err != nil {
-			return reachError
+			return reachError, job
 		}
 		days := make([]store.ReachDay, 0, len(rows))
 		for _, row := range rows {
@@ -339,19 +340,29 @@ func (s *Server) syncReach(ctx context.Context, token string, ch store.Channel) 
 		}
 		if err := s.store.SaveReachReport(ctx, ch.YouTubeChannelID, rep.ID,
 			rep.StartTime, rep.EndTime, rep.CreateTime, days); err != nil {
-			return reachError
+			return reachError, job
 		}
 		downloaded++
 	}
 	if has, err := s.store.ReachHasData(ctx, ch.YouTubeChannelID); err == nil && has {
-		return reachReady
+		return reachReady, job
 	}
-	return reachWaiting
+	return reachWaiting, job
 }
 
-func reachNote(state string) string {
+func reachNote(state string, job googleapi.ReachJob, now time.Time) string {
 	switch state {
 	case reachWaiting:
+		if !job.ExpireTime.IsZero() && !job.ExpireTime.After(now) {
+			return fmt.Sprintf("Impressions dan CTR belum bisa diambil: job YouTube Reporting API channel ini kedaluwarsa %s, jadi Google tidak lagi membuat laporan untuk job itu.", formatWaktu(job.ExpireTime))
+		}
+		if !job.CreateTime.IsZero() {
+			deadline := job.CreateTime.Add(48 * time.Hour)
+			if now.Before(deadline) {
+				return fmt.Sprintf("Impressions dan CTR menunggu laporan pertama YouTube Reporting API. Job dibuat %s; laporan pertama siap maks %s, data 30 hari ke belakang menyusul bertahap.", formatWaktu(job.CreateTime), formatWaktu(deadline))
+			}
+			return fmt.Sprintf("Impressions dan CTR belum masuk padahal job YouTube Reporting API sudah dibuat %s, lebih dari 48 jam lalu. Google belum menerbitkan laporan untuk job itu; instalasi ulang AwanPlod tidak mengulang jam 48 jamnya.", formatWaktu(job.CreateTime))
+		}
 		return "Impressions dan CTR menunggu laporan pertama YouTube Reporting API: siap maks 48 jam sesudah job dibuat, data 30 hari ke belakang menyusul bertahap."
 	case reachUnavailable:
 		return "Impressions dan CTR belum bisa diambil: admin perlu mengaktifkan YouTube Reporting API di Google Cloud project AwanPlod (Pengaturan, Panduan Google Cloud), lalu buka Laporan lagi. Izin channel tidak perlu ditautkan ulang untuk ini."

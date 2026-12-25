@@ -19,6 +19,16 @@ const ReachReportType = "channel_reach_basic_a1"
 // maxReachCSVBytes membatasi unduhan CSV reach satu hari.
 const maxReachCSVBytes = 32 << 20
 
+// ReachJob adalah job Reporting API impressions/CTR milik channel.
+// CreateTime/ExpireTime dipakai panel agar status menunggu tidak
+// menebak-nebak: job lama yang sudah ada dipakai lagi sesudah
+// instalasi ulang, jadi jam 48 jam tidak mulai dari setup ulang.
+type ReachJob struct {
+	ID         string
+	CreateTime time.Time
+	ExpireTime time.Time // nol bila job masih aktif tanpa tanggal kedaluwarsa
+}
+
 // ReachReport adalah satu file laporan harian yang siap diunduh.
 type ReachReport struct {
 	ID          string
@@ -42,11 +52,13 @@ type ReachRow struct {
 // token ini; membuat satu bila belum ada. created=true berarti job
 // baru dibuat: laporan pertama siap maks 48 jam, historical 30 hari
 // menyusul bertahap.
-func (c *Client) EnsureReachJob(ctx context.Context, accessToken string) (jobID string, created bool, err error) {
+func (c *Client) EnsureReachJob(ctx context.Context, accessToken string) (job ReachJob, created bool, err error) {
 	var payload struct {
 		Jobs []struct {
-			ID           string `json:"id"`
-			ReportTypeID string `json:"reportTypeId"`
+			ID           string    `json:"id"`
+			ReportTypeID string    `json:"reportTypeId"`
+			CreateTime   time.Time `json:"createTime"`
+			ExpireTime   time.Time `json:"expireTime"`
 		} `json:"jobs"`
 		NextPageToken string `json:"nextPageToken"`
 	}
@@ -63,11 +75,17 @@ func (c *Client) EnsureReachJob(ctx context.Context, accessToken string) (jobID 
 		payload.Jobs = nil
 		payload.NextPageToken = ""
 		if err := c.getJSON(ctx, u, accessToken, &payload); err != nil {
-			return "", false, err
+			return ReachJob{}, false, err
 		}
-		for _, job := range payload.Jobs {
-			if job.ReportTypeID == ReachReportType && job.ID != "" {
-				return job.ID, false, nil
+		for _, candidate := range payload.Jobs {
+			if candidate.ReportTypeID != ReachReportType || candidate.ID == "" {
+				continue
+			}
+			found := ReachJob{ID: candidate.ID, CreateTime: candidate.CreateTime, ExpireTime: candidate.ExpireTime}
+			// Bila Google mengembalikan lebih dari satu job sejenis,
+			// job aktif terbaru menang atas job lama/kedaluwarsa.
+			if job.ID == "" || reachJobPreferred(found, job, time.Now()) {
+				job = found
 			}
 		}
 		if payload.NextPageToken == "" {
@@ -75,20 +93,34 @@ func (c *Client) EnsureReachJob(ctx context.Context, accessToken string) (jobID 
 		}
 		pageToken = payload.NextPageToken
 	}
+	if job.ID != "" {
+		return job, false, nil
+	}
 	var createdJob struct {
-		ID string `json:"id"`
+		ID         string    `json:"id"`
+		CreateTime time.Time `json:"createTime"`
+		ExpireTime time.Time `json:"expireTime"`
 	}
 	body := map[string]string{
 		"reportTypeId": ReachReportType,
 		"name":         "AwanPlod impressions CTR",
 	}
 	if err := c.postJSON(ctx, c.reportingBaseURL()+"/jobs", accessToken, body, &createdJob); err != nil {
-		return "", false, err
+		return ReachJob{}, false, err
 	}
 	if createdJob.ID == "" {
-		return "", false, &Error{Message: "Respons Google tidak bisa dibaca. Coba lagi nanti."}
+		return ReachJob{}, false, &Error{Message: "Respons Google tidak bisa dibaca. Coba lagi nanti."}
 	}
-	return createdJob.ID, true, nil
+	return ReachJob{ID: createdJob.ID, CreateTime: createdJob.CreateTime, ExpireTime: createdJob.ExpireTime}, true, nil
+}
+
+func reachJobPreferred(candidate, current ReachJob, now time.Time) bool {
+	candidateExpired := !candidate.ExpireTime.IsZero() && !candidate.ExpireTime.After(now)
+	currentExpired := !current.ExpireTime.IsZero() && !current.ExpireTime.After(now)
+	if candidateExpired != currentExpired {
+		return !candidateExpired
+	}
+	return candidate.CreateTime.After(current.CreateTime)
 }
 
 // ListReachReports mengambil daftar file laporan job ini (semua
