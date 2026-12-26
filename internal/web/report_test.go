@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -353,4 +354,72 @@ func TestLaporanReachJobLamaLewat48Jam(t *testing.T) {
 	if creates != 0 {
 		t.Errorf("job lama dibuat ulang %d kali", creates)
 	}
+}
+
+// Cache laporan lewat TTL: halaman menyajikan data lama seketika dan
+// memperbarui di latar, bukan menunggu panggilan Google lagi. Buka
+// berikutnya sesudah refresh selesai menampilkan data baru.
+func TestLaporanCacheBasiRefreshLatar(t *testing.T) {
+	var clockMu sync.Mutex
+	now := taskNow
+	st, handler, mock := newGoogleTestServer(t, web.Options{Now: func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}})
+	admin := adminClient(t, handler)
+	mustSaveCredentials(t, admin)
+	createAccount(t, st, "operator")
+	op := loginAccount(t, handler, "operator")
+	linkChannel(t, op)
+	seedReport(mock)
+
+	if _, body := op.do(http.MethodGet, "/laporan", nil); !strings.Contains(body, "Hujan Terbaru") {
+		t.Fatalf("buka pertama tidak menampilkan data awal:\n%s", body)
+	}
+	mock.mu.Lock()
+	hits := mock.reportHits
+	mock.reportVideos[0].Title = "Hujan Paling Baru"
+	mock.mu.Unlock()
+
+	// Lewat TTL 30 menit: respons masih data lama (tidak menunggu),
+	// refresh latar jalan satu kali.
+	clockMu.Lock()
+	now = taskNow.Add(31 * time.Minute)
+	clockMu.Unlock()
+	_, body := op.do(http.MethodGet, "/laporan", nil)
+	if !strings.Contains(body, "Hujan Terbaru") || strings.Contains(body, "Hujan Paling Baru") {
+		t.Errorf("cache basi harus disajikan dulu:\n%s", body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mock.mu.Lock()
+		done := mock.reportHits == hits+1
+		mock.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refresh latar cache laporan tidak jalan")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Beri kesempatan cache terisi sesudah hit tercatat, lalu buka lagi:
+	// data baru tampil tanpa panggilan tambahan.
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		_, body = op.do(http.MethodGet, "/laporan", nil)
+		if strings.Contains(body, "Hujan Paling Baru") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("data hasil refresh latar tidak tampil:\n%s", body)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mock.mu.Lock()
+	if mock.reportHits != hits+1 {
+		t.Errorf("refresh latar harus tepat sekali: hits %d -> %d", hits, mock.reportHits)
+	}
+	mock.mu.Unlock()
 }

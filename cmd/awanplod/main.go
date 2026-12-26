@@ -52,6 +52,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Cache Laporan dipanaskan di latar agar buka pertama dan ganti
+	// channel tidak menunggu panggilan Google.
+	srv.StartReportPrewarm(ctx)
+
 	// Worker streaming Drive→YouTube jalan selama server hidup.
 	// Klien Google-nya tanpa timeout total (chunk 8 MiB di uplink
 	// lambat bisa lama), tetapi dial/TLS/header berbatas waktu;

@@ -18,8 +18,10 @@ import (
 )
 
 // reportCacheTTL: hasil laporan per channel+rentang disimpan 30 menit
-// agar membuka menu berulang tidak membakar kuota API. Tombol Muat
-// Ulang (?segar=1) memaksa ambil baru.
+// agar membuka menu berulang tidak membakar kuota API. Lewat TTL,
+// data lama tetap disajikan seketika sambil diperbarui di latar
+// (halaman menampilkan jam data diambil, jadi tidak menyesatkan);
+// tombol Muat Ulang (?segar=1) memaksa ambil baru saat itu juga.
 const reportCacheTTL = 30 * time.Minute
 
 // Keadaan data impressions (Reporting API) untuk catatan panel.
@@ -209,10 +211,71 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 		s.reportMu.Lock()
 		cached, ok := s.reportCache[key]
 		s.reportMu.Unlock()
-		if ok && s.nowTime().Sub(cached.fetchedAt) < reportCacheTTL {
+		if ok {
+			if s.nowTime().Sub(cached.fetchedAt) >= reportCacheTTL {
+				s.refreshReportBackground(key, ch, rangeKey)
+			}
 			return cached, nil
 		}
 	}
+	return s.fetchReport(ctx, key, ch, rangeKey)
+}
+
+// refreshReportBackground memperbarui satu entri cache laporan di
+// latar, satu kali jalan per channel+rentang. Kegagalan membiarkan
+// data lama tetap tampil; percobaan berikutnya saat halaman dibuka
+// lagi sesudah TTL.
+func (s *Server) refreshReportBackground(key string, ch store.Channel, rangeKey string) {
+	s.reportMu.Lock()
+	if s.reportRefreshing == nil {
+		s.reportRefreshing = map[string]bool{}
+	}
+	if s.reportRefreshing[key] {
+		s.reportMu.Unlock()
+		return
+	}
+	s.reportRefreshing[key] = true
+	s.reportMu.Unlock()
+	go func() {
+		defer func() {
+			s.reportMu.Lock()
+			delete(s.reportRefreshing, key)
+			s.reportMu.Unlock()
+		}()
+		if _, err := s.fetchReport(context.Background(), key, ch, rangeKey); err != nil {
+			log.Printf("laporan: refresh latar channel %d rentang %s gagal: %v", ch.ID, rangeKey, err)
+		}
+	}()
+}
+
+// StartReportPrewarm memanaskan cache Laporan rentang bawaan (28 hari)
+// untuk semua channel terhubung di latar, berurutan, agar buka pertama
+// dan ganti channel sesudah server start/deploy tidak menunggu
+// panggilan Google. Kegagalan per channel hanya dicatat; halaman
+// tetap mengambil sendiri saat dibuka.
+func (s *Server) StartReportPrewarm(ctx context.Context) {
+	go func() {
+		channels, err := s.store.ListChannels(ctx)
+		if err != nil {
+			log.Printf("laporan: prewarm gagal membaca channel: %v", err)
+			return
+		}
+		for _, ch := range channels {
+			if ctx.Err() != nil {
+				return
+			}
+			if ch.Status != "terhubung" {
+				continue
+			}
+			if _, err := s.reportData(ctx, ch, "28", false); err != nil {
+				log.Printf("laporan: prewarm channel %d gagal: %v", ch.ID, err)
+			}
+		}
+	}()
+}
+
+// fetchReport mengambil laporan dari Google dan menyimpannya ke cache.
+func (s *Server) fetchReport(ctx context.Context, key string, ch store.Channel, rangeKey string) (reportBundle, error) {
 	// 90 detik: sinkron reach pertama bisa mengunduh historical
 	// 30 laporan harian sekaligus.
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
