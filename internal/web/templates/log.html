@@ -8,7 +8,6 @@
       {{range .FilterUsers}}<option value="{{.ID}}"{{if eq .ID $.FilterUserID}} selected{{end}}>{{.Username}}</option>{{end}}
     </select>
   </label>
-  <button type="submit" class="btn">Saring</button>
 </form>
 {{end}}
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}

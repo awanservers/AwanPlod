@@ -31,6 +31,23 @@
     }
   })();
 
+
+  // Filter bar otomatis: memilih dropdown langsung menerapkan,
+  // kotak cari menerapkan sesudah berhenti mengetik. Tanpa tombol.
+  document.querySelectorAll("form.filter-bar").forEach(function (form) {
+    form.querySelectorAll("select").forEach(function (sel) {
+      sel.addEventListener("change", function () { form.requestSubmit(); });
+    });
+    var cari = form.querySelector('input[type="text"]');
+    if (cari) {
+      var timer = null;
+      cari.addEventListener("input", function () {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(function () { form.requestSubmit(); }, 600);
+      });
+    }
+  });
+
   // Toggle lihat kata sandi.
   document.querySelectorAll("[data-password-toggle]").forEach(function (btn) {
     btn.addEventListener("click", function () {
