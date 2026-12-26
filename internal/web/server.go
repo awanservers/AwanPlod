@@ -109,8 +109,9 @@ type Server struct {
 	setupMu sync.Mutex
 	// reportCache menyimpan hasil menu Laporan per channel+rentang
 	// (TTL di report.go) agar tidak boros kuota API.
-	reportMu    sync.Mutex
-	reportCache map[string]reportBundle
+	reportMu     sync.Mutex
+	reportCache  map[string]reportBundle
+	reachSyncing map[int64]bool
 	// hashPassword bisa diganti tes untuk membuktikan setup tertutup
 	// tidak menjalankan hashing.
 	hashPassword func(string) (string, error)

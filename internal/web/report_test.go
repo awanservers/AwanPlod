@@ -252,6 +252,12 @@ func TestLaporanImpressionsRestriksiTrafficSubscriber(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /laporan = %d:\n%s", resp.StatusCode, body)
 	}
+	// Sinkron impressions jalan di latar: muat segar sampai data
+	// tersimpan tampil.
+	for i := 0; i < 50 && !strings.Contains(body, "10.000"); i++ {
+		time.Sleep(100 * time.Millisecond)
+		_, body = op.do(http.MethodGet, "/laporan?segar=1", nil)
+	}
 	for _, want := range []string{
 		"Impressions", "CTR", "10.000", "2.8%", // vidLama tertimbang
 		"Diblokir di 3 negara",                  // restriksi vidLama

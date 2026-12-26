@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/awanservers/AwanPlod/internal/googleapi"
@@ -221,39 +222,80 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 	if err != nil {
 		return reportBundle{}, err
 	}
-	videos, err := s.google.ListChannelVideos(ctx, token, ch.YouTubeChannelID)
-	if err != nil {
-		return reportBundle{}, err
-	}
 	now := s.nowTime()
 	start, end := reportRange(rangeKey, now)
-	bundle := reportBundle{videos: videos, fetchedAt: now, reachState: reachWaiting}
-	// Total subscriber: konteks header. Gagal = header disembunyikan,
-	// laporan tetap jalan.
-	if total, hidden, err := s.google.ChannelSubscriberCount(ctx, token, ch.YouTubeChannelID); err == nil {
-		bundle.subsTotal, bundle.subsHidden, bundle.subsKnown = total, hidden, true
-	}
-	metrics, err := s.google.AnalyticsPerVideo(ctx, token, ch.YouTubeChannelID, start, end)
-	switch {
-	case err == nil:
-		bundle.metrics = metrics
-		bundle.analytics = true
-	case googleapi.IsAnalyticsUnavailable(err):
-		bundle.metrics = map[string]googleapi.VideoMetrics{}
-	default:
-		return reportBundle{}, err
-	}
-	if bundle.analytics {
-		// Sumber traffic + perubahan subscriber 28 hari: pelengkap,
-		// kegagalannya tidak menggagalkan laporan utama.
+	s28, e28 := reportRange("28", now)
+	// Semua panggilan Google yang tidak saling tergantung jalan
+	// paralel: halaman menunggu yang paling lambat saja, bukan
+	// jumlah semuanya.
+	var wg sync.WaitGroup
+	var videos []googleapi.VideoInfo
+	var videosErr, metricsErr error
+	var metrics map[string]googleapi.VideoMetrics
+	bundle := reportBundle{fetchedAt: now, reachState: reachWaiting}
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		videos, videosErr = s.google.ListChannelVideos(ctx, token, ch.YouTubeChannelID)
+	}()
+	go func() {
+		defer wg.Done()
+		// Total subscriber: konteks header. Gagal = header
+		// disembunyikan, laporan tetap jalan.
+		if total, hidden, err := s.google.ChannelSubscriberCount(ctx, token, ch.YouTubeChannelID); err == nil {
+			bundle.subsTotal, bundle.subsHidden, bundle.subsKnown = total, hidden, true
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		metrics, metricsErr = s.google.AnalyticsPerVideo(ctx, token, ch.YouTubeChannelID, start, end)
+	}()
+	go func() {
+		defer wg.Done()
+		// Sumber traffic: pelengkap, kegagalannya tidak
+		// menggagalkan laporan utama.
 		if traffic, err := s.google.TrafficPerVideo(ctx, token, ch.YouTubeChannelID, start, end); err == nil {
 			bundle.traffic = traffic
 		}
-		s28, e28 := reportRange("28", now)
+	}()
+	go func() {
+		defer wg.Done()
 		if delta, err := s.google.SubscriberChange(ctx, token, ch.YouTubeChannelID, s28, e28); err == nil {
 			bundle.subsDelta, bundle.subsDeltaKnown = delta, true
 		}
-		bundle.reachState, bundle.reachJob = s.syncReach(ctx, token, ch)
+	}()
+	go func() {
+		defer wg.Done()
+		// Job impressions dipastikan inline (satu panggilan)
+		// agar catatan 48 jam akurat; unduhan CSV-nya di latar.
+		job, _, err := s.google.EnsureReachJob(ctx, token)
+		switch {
+		case err == nil:
+			bundle.reachJob = job
+		case googleapi.IsAnalyticsUnavailable(err):
+			bundle.reachState = reachUnavailable
+		default:
+			bundle.reachState = reachError
+		}
+	}()
+	wg.Wait()
+	if videosErr != nil {
+		return reportBundle{}, videosErr
+	}
+	bundle.videos = videos
+	switch {
+	case metricsErr == nil:
+		bundle.metrics = metrics
+		bundle.analytics = true
+	case googleapi.IsAnalyticsUnavailable(metricsErr):
+		bundle.metrics = map[string]googleapi.VideoMetrics{}
+	default:
+		return reportBundle{}, metricsErr
+	}
+	if bundle.analytics {
+		// Sinkron impressions di latar: halaman tampil dari data
+		// tersimpan, unduhan CSV menyusul tanpa menahan halaman.
+		s.syncReachBackground(token, ch)
 	}
 	// Agregat reach dari SQLite (data lama tetap tampil walau
 	// sinkron barusan gagal / izin belum aktif).
@@ -278,6 +320,32 @@ func (s *Server) reportData(ctx context.Context, ch store.Channel, rangeKey stri
 // maxReachDownloads membatasi unduhan CSV per sinkronisasi:
 // historical 30 hari + beberapa hari terbaru cukup sekali jalan.
 const maxReachDownloads = 40
+
+// syncReachBackground menjalankan syncReach di goroutine latar,
+// satu per channel; panggilan berikutnya selagi jalan dilewati.
+func (s *Server) syncReachBackground(token string, ch store.Channel) {
+	s.reportMu.Lock()
+	if s.reachSyncing == nil {
+		s.reachSyncing = map[int64]bool{}
+	}
+	if s.reachSyncing[ch.ID] {
+		s.reportMu.Unlock()
+		return
+	}
+	s.reachSyncing[ch.ID] = true
+	s.reportMu.Unlock()
+	go func() {
+		defer func() {
+			s.reportMu.Lock()
+			delete(s.reachSyncing, ch.ID)
+			s.reportMu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		state, _ := s.syncReach(ctx, token, ch)
+		log.Printf("syncReach %s selesai di latar: %s", ch.Title, state)
+	}()
+}
 
 // syncReach memastikan job Reporting API ada lalu mengunduh laporan
 // reach yang belum diproses ke SQLite. Mengembalikan keadaan untuk
